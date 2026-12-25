@@ -1,0 +1,8 @@
+deps/
+_build/
+tmp/
+target/
+/native/
+*.agcb
+/examples/player/native/miniaudio.h
+__pycache__/
