@@ -1,21 +1,39 @@
-## What the player shows and how a message changes it, with no window and no sound.
+## What the player shows and how a message changes it, with no window, no sound and no disk.
 
-FORMATS = [".mp3", ".flac", ".wav"]
+import Playlist from "playlist"
 
+MOST_TRACKS = 10_000
+
+## `id` names a row while it is in the list, as the same file may be there twice.
 struct Track
   name: String
   path: String
+  id: Int = 0
+  missing: Bool = false
 end
 
-## `orders` wait for the sound, which does one list of them at a time: it is `busy` until `Msg.Heard` comes.
+## What came from the disk. `start` is the one to begin with.
+struct Found
+  tracks: List[Track] = []
+  left_out: Int = 0
+  problem: String = ""
+  start: Int = 0
+end
+
+## `orders` wait for the sound, which does one list of them at a time: it is `busy` until `Msg.Heard` comes. `passing`
+## says that nobody picked the track, so that one that is gone is passed over. `notice` is about the list.
 struct Player
-  tracks: List[Track]
+  tracks: List[Track] = []
   current: Int = -1
   playing: Bool = false
+  passing: Bool = false
   position: Float = 0.0
   length: Float = 0.0
   volume: Float = 0.8
   problem: String = ""
+  notice: String = ""
+  last_id: Int = 0
+  asking: Bool = false
   orders: List[Order] = []
   busy: Bool = false
 end
@@ -33,11 +51,24 @@ enum Order
   Play(Bool)
   Seek(Float)
   Volume(Float)
+  Stop
   Look
 end
 
 enum Msg
+  ## The track with that id.
   Pick(Int)
+  Remove(Int)
+  Clear
+  ## These four are work for the disk, and the ones after them what came of it.
+  OpenFiles
+  OpenFolder
+  Save
+  Dropped(List[String])
+  Cancelled
+  Opened(Found)
+  Added(Found)
+  Saved(Result[String])
   Toggle
   Seek(Float)
   Volume(Float)
@@ -45,24 +76,54 @@ enum Msg
   Heard(Result[Status])
 end
 
-## The files of `names` that are audio, in the same order.
-def tracks(folder: String, names: List[String]) -> List[Track] = names.flat_map { |name| track(folder, name).to_a }
+## The paths that are music, in the same order.
+def tracks(paths: List[String]) -> List[Track]
+  paths.select { |path| Playlist.music?(path) }.map { |path| Track(name: name(path), path: path) }
+end
 
-## A player that starts with the file of that name.
-def starting(tracks: List[Track], file: String) -> Result[Player]
-  for index in 0...tracks.size
-    return ok(picked(Player(tracks: tracks), index)) if tracks[index].path.end_with?("/#{file}")
-  end
+## The id of the track before the current one, and of the one after it, that are there.
+def before(player: Player) -> Optional[Int]
+  there = player.tracks.take([player.current, 0].max.unwrap!).select { |track| not track.missing }
+  return none if there.empty?
 
-  error("#{file} is not an MP3, FLAC or WAV file")
+  some(there.last.id)
+end
+
+def after(player: Player) -> Optional[Int]
+  index = playable(player, player.current + 1)
+  return none if index < 0
+
+  some(player.tracks[index].id)
+end
+
+## A list in the place of the one before. It starts with `playing`.
+def opened(player: Player, found: Found, playing: Bool) -> Player
+  return noticed(player, found) if found.tracks.empty?
+
+  fresh = added(cleared(player), found)
+  return fresh if not playing
+
+  passed(fresh, found.start)
 end
 
 def update(player: Player, msg: Msg) -> Player
   case msg
-    Msg.Pick(index) -> picked(player, index)
+    Msg.Pick(id) -> begun(player.with(notice: ""), index_of(player, id), 0.0)
+    Msg.Remove(id) -> removed(player.with(notice: ""), index_of(player, id))
+    Msg.Clear -> cleared(player)
+    Msg.OpenFiles, Msg.OpenFolder, Msg.Save -> player.with(asking: true, notice: "")
+    Msg.Dropped(_) -> player
+    Msg.Cancelled -> player.with(asking: false)
+    Msg.Opened(found) -> opened(player.with(asking: false), found, true)
+    Msg.Added(found) ->
+      return opened(player, found, true) if player.tracks.empty?
+
+      added(player, found)
+    Msg.Saved(ok(path)) -> player.with(asking: false, notice: "Saved as #{path}")
+    Msg.Saved(error(e)) -> player.with(asking: false, notice: "The list is not saved: #{e.message}")
     Msg.Toggle ->
       return begun(player, player.current, player.position) if player.problem != ""
-      return picked(player, 0) if player.current < 0
+      return passed(player, 0) if player.current < 0
 
       asked(player.with(playing: not player.playing), [Order.Play(not player.playing)])
     Msg.Seek(second) -> asked(player.with(position: second), [Order.Seek(second)])
@@ -77,24 +138,76 @@ end
 
 private
 
-def track(folder: String, name: String) -> Optional[Track]
-  for format in FORMATS
-    if name.downcase.end_with?(format)
-      return some(Track(name: name.chars.take(name.size - format.size).join(""), path: "#{folder}/#{name}"))
-    end
+def name(path: String) -> String
+  file = path.split("/").last
+  file.split(".").take(file.split(".").size - 1).join(".")
+end
+
+def index_of(player: Player, id: Int) -> Int = player.tracks.find_index { |track| track.id == id }.unwrap_or(-1)
+
+def playable(player: Player, from: Int) -> Int
+  for index in from...player.tracks.size
+    return index if not player.tracks[index].missing
   end
 
-  none
+  -1
+end
+
+# At the end, and only with tracks that are there.
+def added(player: Player, found: Found) -> Player
+  room = found.tracks.take(MOST_TRACKS - player.tracks.size)
+  id = player.last_id
+  more: List[Track] = []
+  for track in room
+    id += 1
+    more = more.push(track.with(id: id))
+  end
+
+  whole = found.with(left_out: found.left_out + found.tracks.size - room.size)
+  noticed(player.with(tracks: player.tracks + more, last_id: id), whole)
+end
+
+def noticed(player: Player, found: Found) -> Player
+  return player.with(notice: found.problem) if found.problem != ""
+  return player.with(notice: "#{found.left_out} left out: no MP3, FLAC or WAV file here") if found.left_out > 0
+  return player.with(notice: "No MP3, FLAC or WAV file there") if found.tracks.empty?
+
+  player.with(notice: "")
+end
+
+def cleared(player: Player) -> Player = silent(player.with(tracks: [], notice: ""))
+
+def silent(player: Player) -> Player
+  asked(player.with(current: -1, playing: false, position: 0.0, length: 0.0, problem: ""), [Order.Stop])
+end
+
+def removed(player: Player, index: Int) -> Player
+  return player if index < 0
+
+  less = player.with(tracks: player.tracks.take(index) + player.tracks.drop(index + 1))
+  return less if index > player.current
+  return less.with(current: player.current - 1) if index < player.current
+
+  following = playable(less, index)
+  return silent(less) if not player.playing or following < 0
+
+  begun(less, following, 0.0).with(passing: true)
+end
+
+# The first one from there that is not gone.
+def passed(player: Player, from: Int) -> Player
+  index = playable(player, from)
+  return player if index < 0
+
+  begun(player, index, 0.0).with(passing: true)
 end
 
 def asked(player: Player, orders: List[Order]) -> Player = player.with(orders: player.orders + orders)
 
-def picked(player: Player, index: Int) -> Player = begun(player, index, 0.0)
-
 def begun(player: Player, index: Int, second: Float) -> Player
   return player if index < 0 or index >= player.tracks.size
 
-  started = player.with(current: index, playing: true, position: second, length: 0.0, problem: "")
+  started = player.with(current: index, playing: true, passing: false, position: second, length: 0.0, problem: "")
   asked(started, [Order.Start(player.tracks[index].path, second)])
 end
 
@@ -104,13 +217,23 @@ def heard(player: Player, result: Result[Status]) -> Player
     ok(status) if player.orders.empty? and player.problem == "" ->
       now = player.with(position: status.position, length: status.length)
       return now if not (status.ended and player.playing)
-      return picked(now, player.current + 1) if player.current + 1 < player.tracks.size
+      return passed(now, player.current + 1) if playable(now, player.current + 1) >= 0
 
       asked(now.with(playing: false, position: 0.0), [Order.Play(false), Order.Seek(0.0)])
     ok(_) -> player
-    error(_) if player.orders.any? { |order| start?(order) } -> player
+    error(_) if player.current < 0 or player.orders.any? { |order| start?(order) } -> player
+    error(e) if e.is_a?("audio.not_found") -> gone(player)
     error(e) -> player.with(playing: false, problem: e.message)
   end
+end
+
+def gone(player: Player) -> Player
+  index = player.current
+  track = player.tracks[index].with(missing: true)
+  marked = player.with(tracks: player.tracks.take(index) + [track] + player.tracks.drop(index + 1))
+  return passed(marked, index + 1) if player.passing and playable(marked, index + 1) >= 0
+
+  marked.with(playing: false, problem: "there is no file at #{track.path}")
 end
 
 def start?(order: Order) -> Bool
