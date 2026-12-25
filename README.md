@@ -72,7 +72,7 @@ agentica player.agc ~/Music
 Needs Agentica 0.49.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`), a C compiler, `curl` and, on Debian or Ubuntu:
 
 ```sh
-sudo apt install pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
+sudo apt install pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
 ```
 
 `make build` puts the native library, about 29 MB, in `native/`. The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL.

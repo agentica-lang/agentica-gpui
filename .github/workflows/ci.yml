@@ -21,7 +21,7 @@ jobs:
       - name: Install the system packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+          sudo apt-get install -y --no-install-recommends libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libxtst6 mesa-vulkan-drivers xauth xvfb fonts-noto-color-emoji
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
