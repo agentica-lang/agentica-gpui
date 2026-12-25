@@ -223,6 +223,31 @@ class PlayerTest(WindowTest):
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
 
+    def says_why(self, program):
+        """The line under the title is long, and nothing plays."""
+        def line():
+            rows = self.rows(program, 480, 500, 440)
+            return len({rows[at:at + 3] for y in range(20) for at in range(3 * (440 * y + 300), 3 * 440 * (y + 1), 3)})
+
+        wait_for(lambda: line() > 1, "problem of the track")
+        program.picture("player-problem")
+        program.display.close(program.window)
+        return program.end()
+
+    def test_a_file_that_is_no_audio_says_why(self):
+        folder = self.folder(["1.wav"])
+        program = self.start("Player", self.PLAYER, pathlib.Path(folder, "0000 broken.mp3"), size=self.SIZE)
+        self.assertEqual(self.says_why(program), (0, ""))
+
+    def test_a_machine_with_no_sound_says_why(self):
+        # hidden.sh leaves no device to find.
+        self.assertEqual(os.environ.get("ALSA_CONFIG_PATH"), "/dev/null")
+        folder = self.folder(["1.wav"])
+        env = {name: value for name, value in os.environ.items() if name != "PLAYER_SILENT"}
+        program = self.start("Player", self.PLAYER, pathlib.Path(folder, "1.wav"), size=self.SIZE, env=env)
+        # The libraries of the system say on stderr what they miss.
+        self.assertEqual(self.says_why(program)[0], 0)
+
     def test_an_empty_folder(self):
         program = self.start("Player", self.PLAYER, self.folder([]), size=self.SIZE)
         program.display.click(236, 564)
@@ -327,10 +352,13 @@ class FilesTest(WindowTest):
 
     def test_a_drop_gives_all_the_paths(self):
         program = self.files()
-        odd = ["file:///music/01%20Canci%C3%B3n%20%231.mp3", "file:///music", "file:///not%FFtext.mp3",
+        odd = ["file:///music/01%20Canci%C3%B3n%20%231.mp3", "file:///music", "file:///50%25%0A.mp3", "file:///not%FFtext.mp3",
                "https://example.com/a.mp3"]
         program.display.drop(program.window, 200, 300, odd)
-        self.says(program, 'dropped 2 ["/music/01 Canción #1.mp3", "/music"]')
+        self.says(program, r'dropped 3 ["/music/01 Canción #1.mp3", "/music", "/50%\n.mp3"]')
+        # Neither a source that does not answer nor one with no files gives an event, or the files of before.
+        program.display.drop(program.window, 200, 300, None)
+        program.display.drop(program.window, 200, 300, ["https://example.com/a.mp3"])
         # More than the 4 KB that GPUI reads.
         many = [f"/music/{'long ' * 20}{n}.mp3" for n in range(1000)]
         program.display.drop(program.window, 200, 50, ["file://" + path.replace(" ", "%20") for path in many])
@@ -355,9 +383,11 @@ class FilesTest(WindowTest):
         self.assertEqual(program.end(), (0, ""))
 
     def test_a_dialog_that_stays_open_stops_neither_a_drop_nor_the_end(self):
-        portal, program = self.dialogs(None)
+        portal, program = self.dialogs(None, (0, ["file:///music"]))
         self.choose(program, 1)
         wait_for(lambda: portal.asked, "dialog")
+        self.choose(program, 2)
+        self.says(program, 'folder ok(some("/music"))')
         program.display.drop(program.window, 200, 300, ["file:///a.mp3"])
         self.says(program, 'dropped 1 ["/a.mp3"]')
         program.display.close(program.window)

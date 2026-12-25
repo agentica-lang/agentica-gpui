@@ -30,9 +30,9 @@ def run(path: String) -> Result[Player]
   start = try opened(path)
   window = try Gpui.open("Player", width: 960, height: 640)
   # For a machine with no sound, such as the one of a test.
-  sound = Playback.start(System.env("PLAYER_SILENT").ok?)
+  sound = Playback.start(Playback.device(System.env("PLAYER_SILENT").ok?))
   art = try Path.resolve("#{System.program_name()}/../art")
-  Ui.run(
+  last = Ui.run(
     window.screen,
     Ui.App(
       model: start,
@@ -42,6 +42,9 @@ def run(path: String) -> Result[Player]
       subscriptions: some(&subscriptions),
     ),
   )
+
+  Playback.stop(sound)
+  last
 end
 
 # A file is one of its folder, and plays at once.
@@ -63,7 +66,7 @@ def subscriptions(player: Player) -> List[Ui.Sub[Msg, Gpui.Event]]
 end
 
 # Gives the orders of the model to the sound, one list at a time.
-def update(sound: Channel[Playback.Request], player: Player, msg: Msg) -> Ui.Step[Player, Msg]
+def update(sound: Playback.Player, player: Player, msg: Msg) -> Ui.Step[Player, Msg]
   after = Model.update(player, msg)
   return Ui.Step(model: after) if after.busy or after.orders.empty?
 

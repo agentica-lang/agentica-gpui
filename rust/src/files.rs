@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use gpui::{App, ExternalPaths, PathPromptOptions, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use url::Url;
-use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
 
 use crate::gpui_window_native::Question;
@@ -98,12 +97,17 @@ pub fn dropped(paths: &ExternalPaths, window: &Window) -> Vec<String> {
     paths.into_iter().filter_map(|path| text(path).ok()).collect()
 }
 
-/// GPUI 0.3.0 reads only the first 4 KB of the list on X11, and cuts a path in two. The list is still on the window.
+/// GPUI 0.3.0 reads only the first 4 KB of the list on X11, and cuts a path in two. The list is still a property of the
+/// window, so the source is not asked again. It is taken away, or a later source that refuses would drop it once more.
 fn whole_list(window: &Window) -> Option<Vec<PathBuf>> {
     let RawWindowHandle::Xcb(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
     let (x11, _) = x11rb::connect(None).ok()?;
     let atom = x11.intern_atom(true, b"XDND_DATA").ok()?.reply().ok()?.atom;
     let list = x11.get_property(false, handle.window.get(), atom, AtomEnum::ANY, 0, LARGEST_LIST).ok()?.reply().ok()?;
+    x11.delete_property(handle.window.get(), atom).ok()?.check().ok()?;
+    if list.bytes_after > 0 {
+        return Some(Vec::new());
+    }
     let list = String::from_utf8(list.value).ok()?;
     Some(list.lines().filter_map(|line| Url::parse(line).ok()?.to_file_path().ok()).collect())
 }

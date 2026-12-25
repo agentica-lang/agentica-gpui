@@ -103,7 +103,8 @@ class Display:
         return found
 
     def drop(self, window, x, y, uris):
-        """Drags the list of files from a window of this program to that place and lets it go (XDND 5)."""
+        """Drags the list of files from a window of this program to that place and lets it go (XDND 5). With None it does not
+        answer when the window asks for the list."""
         source = x11.XCreateSimpleWindow(self.x, self.root, 2000, 0, 1, 1, 0, 0, 0)
         selection, kind = self.atom(b"XdndSelection"), self.atom(b"text/uri-list")
         x11.XSetSelectionOwner(self.x, selection, source, 0)
@@ -111,11 +112,12 @@ class Display:
         self.message(window, b"XdndEnter", source, 5 << 24, kind)
         self.message(window, b"XdndPosition", source, 0, x << 16 | y, 0, self.atom(b"XdndActionCopy"))
         asked = self.event(30, SelectionRequest(), "request for the files")
-        data = "".join(f"{uri}\r\n" for uri in uris).encode()
-        x11.XChangeProperty(self.x, asked.requestor, asked.property, kind, 8, 0, data, len(data))
-        notify = SelectionNotify(type=31, requestor=asked.requestor, selection=selection, target=asked.target,
-                                 property=asked.property)
-        x11.XSendEvent(self.x, asked.requestor, 0, 0, byref(notify))
+        if uris is not None:
+            data = "".join(f"{uri}\r\n" for uri in uris).encode()
+            x11.XChangeProperty(self.x, asked.requestor, asked.property, kind, 8, 0, data, len(data))
+            notify = SelectionNotify(type=31, requestor=asked.requestor, selection=selection, target=asked.target,
+                                     property=asked.property)
+            x11.XSendEvent(self.x, asked.requestor, 0, 0, byref(notify))
         self.message(window, b"XdndDrop", source)
         end = self.event(33, ClientMessage(), "answer to the drag")
         while end.message_type != self.atom(b"XdndFinished"):
