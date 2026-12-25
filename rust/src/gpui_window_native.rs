@@ -44,6 +44,7 @@ pub enum Said {
     Nothing,
     Closing,
     Used(i64, i64, i64, i64),
+    Dropped(Vec<String>),
 }
 
 impl<'a> Decoder<'a> for Said {
@@ -56,6 +57,7 @@ impl<'a> Decoder<'a> for Said {
             Some(0) => Ok(Said::Nothing),
             Some(1) => Ok(Said::Closing),
             Some(2) => Ok(Said::Used(term.decode_payload::<Self, _>(1, "Used", 0)?, term.decode_payload::<Self, _>(1, "Used", 1)?, term.decode_payload::<Self, _>(1, "Used", 2)?, term.decode_payload::<Self, _>(1, "Used", 3)?)),
+            Some(3) => Ok(Said::Dropped(term.decode_payload::<Self, _>(1, "Dropped", 0)?)),
             _ => Err(DecodeError::expected::<Self>()),
         }
     }
@@ -67,6 +69,40 @@ impl Encoder for Said {
             Said::Nothing => env.make_enum(1, 0, &[]),
             Said::Closing => env.make_enum(1, 1, &[]),
             Said::Used(p0, p1, p2, p3) => env.make_enum(1, 2, &[p0.encode(env), p1.encode(env), p2.encode(env), p3.encode(env)]),
+            Said::Dropped(p0) => env.make_enum(1, 3, &[p0.encode(env)]),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::type_complexity, clippy::upper_case_acronyms, clippy::large_enum_variant, clippy::enum_variant_names)]
+pub enum Question {
+    Files,
+    Folder,
+    Save(String, String),
+}
+
+impl<'a> Decoder<'a> for Question {
+    fn type_name() -> String {
+        "Question".to_string()
+    }
+
+    fn decode(term: Term<'a>) -> Result<Self, DecodeError> {
+        match term.get_variant(2) {
+            Some(0) => Ok(Question::Files),
+            Some(1) => Ok(Question::Folder),
+            Some(2) => Ok(Question::Save(term.decode_payload::<Self, _>(2, "Save", 0)?, term.decode_payload::<Self, _>(2, "Save", 1)?)),
+            _ => Err(DecodeError::expected::<Self>()),
+        }
+    }
+}
+
+impl Encoder for Question {
+    fn encode<'b>(&self, env: Env<'b>) -> Term<'b> {
+        match self {
+            Question::Files => env.make_enum(2, 0, &[]),
+            Question::Folder => env.make_enum(2, 1, &[]),
+            Question::Save(p0, p1) => env.make_enum(2, 2, &[p0.encode(env), p1.encode(env)]),
         }
     }
 }
@@ -75,13 +111,18 @@ impl Encoder for Said {
 /// its call with `Err(Raise)`; an Agentica `Result` is the value inside `Ok`.
 #[allow(clippy::type_complexity, clippy::too_many_arguments, clippy::needless_lifetimes)]
 pub trait GpuiWindowNative {
-    type Window: Send + Sync + 'static;
-    fn open_window(env: Env<'_>, title: String, width: i64, height: i64) -> Result<Result<ResourceArc<Self::Window>, String>, Raise>;
+    type Handle: Send + Sync + 'static;
+    type Dialog: Send + Sync + 'static;
+    fn open_window(env: Env<'_>, title: String, width: i64, height: i64) -> Result<Result<ResourceArc<Self::Handle>, String>, Raise>;
     /// The descriptor that can be read while `said` has something to give.
-    fn signal(env: Env<'_>, window: ResourceArc<Self::Window>) -> Result<i64, Raise>;
+    fn signal(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<i64, Raise>;
     /// Shows the tree, or the last one again when `lines` is none, and gives its version.
-    fn show(env: Env<'_>, window: ResourceArc<Self::Window>, lines: Option<Vec<Line>>, heard: i64) -> Result<Result<i64, String>, Raise>;
-    fn said(env: Env<'_>, window: ResourceArc<Self::Window>) -> Result<Result<Said, String>, Raise>;
+    fn show(env: Env<'_>, window: ResourceArc<Self::Handle>, lines: Option<Vec<Line>>, heard: i64) -> Result<Result<i64, String>, Raise>;
+    fn said(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<Result<Said, String>, Raise>;
+    fn ask(env: Env<'_>, window: ResourceArc<Self::Handle>, question: Question) -> Result<Result<ResourceArc<Self::Dialog>, String>, Raise>;
+    /// The descriptor that can be read once `answered` has the answer.
+    fn answer_signal(env: Env<'_>, dialog: ResourceArc<Self::Dialog>) -> Result<i64, Raise>;
+    fn answered(env: Env<'_>, dialog: ResourceArc<Self::Dialog>) -> Result<Result<Vec<String>, String>, Raise>;
 }
 
 unsafe extern "C" fn native_open_window<I: GpuiWindowNative>(
@@ -140,15 +181,62 @@ unsafe extern "C" fn native_said<I: GpuiWindowNative>(
     }
 }
 
+unsafe extern "C" fn native_ask<I: GpuiWindowNative>(
+    env: *mut sys::an_env,
+    argc: core::ffi::c_int,
+    argv: *const sys::an_term,
+) -> sys::an_term {
+    // SAFETY: the VM calls it through the table of `module`, with its own env and arguments, in the
+    // row's mode.
+    unsafe {
+        ::agentica_native::call(env, argc, argv, Mode::Short, types(), |env, args| {
+            Ok(I::ask(env, args.decode(0)?, args.decode(1)?)?.encode(env))
+        })
+    }
+}
+
+unsafe extern "C" fn native_answer_signal<I: GpuiWindowNative>(
+    env: *mut sys::an_env,
+    argc: core::ffi::c_int,
+    argv: *const sys::an_term,
+) -> sys::an_term {
+    // SAFETY: the VM calls it through the table of `module`, with its own env and arguments, in the
+    // row's mode.
+    unsafe {
+        ::agentica_native::call(env, argc, argv, Mode::Short, types(), |env, args| {
+            Ok(I::answer_signal(env, args.decode(0)?)?.encode(env))
+        })
+    }
+}
+
+unsafe extern "C" fn native_answered<I: GpuiWindowNative>(
+    env: *mut sys::an_env,
+    argc: core::ffi::c_int,
+    argv: *const sys::an_term,
+) -> sys::an_term {
+    // SAFETY: the VM calls it through the table of `module`, with its own env and arguments, in the
+    // row's mode.
+    unsafe {
+        ::agentica_native::call(env, argc, argv, Mode::Short, types(), |env, args| {
+            Ok(I::answered(env, args.decode(0)?)?.encode(env))
+        })
+    }
+}
+
 /// The tables of the module: `agentica_native::export!(module::<Impl>());` with `Impl` the type that implements
 /// `GpuiWindowNative`.
 pub fn module<I: GpuiWindowNative>() -> Module {
     Module::new("gpui_window")
-        .function("open_window", "(String, Int, Int) -> Result[Window]", native_open_window::<I>, Mode::Dirty)
-        .function("signal", "(Window) -> Int", native_signal::<I>, Mode::Short)
-        .function("show", "(Window, Optional[List[Line]], Int) -> Result[Int]", native_show::<I>, Mode::Short)
-        .function("said", "(Window) -> Result[Said]", native_said::<I>, Mode::Short)
+        .function("open_window", "(String, Int, Int) -> Result[Handle]", native_open_window::<I>, Mode::Dirty)
+        .function("signal", "(Handle) -> Int", native_signal::<I>, Mode::Short)
+        .function("show", "(Handle, Optional[List[Line]], Int) -> Result[Int]", native_show::<I>, Mode::Short)
+        .function("said", "(Handle) -> Result[Said]", native_said::<I>, Mode::Short)
+        .function("ask", "(Handle, Question) -> Result[Dialog]", native_ask::<I>, Mode::Short)
+        .function("answer_signal", "(Dialog) -> Int", native_answer_signal::<I>, Mode::Short)
+        .function("answered", "(Dialog) -> Result[List[String]]", native_answered::<I>, Mode::Short)
         .struct_type("Line", "kind: Int, flags: Int, fills: Bool, value: Int, children: Int, texts: List[String]")
-        .enum_type("Said", "Nothing | Closing | Used(Int, Int, Int, Int)")
-        .resource::<I::Window>("Window")
+        .enum_type("Said", "Nothing | Closing | Used(Int, Int, Int, Int) | Dropped(List[String])")
+        .enum_type("Question", "Files | Folder | Save(String, String)")
+        .resource::<I::Handle>("Handle")
+        .resource::<I::Dialog>("Dialog")
 }

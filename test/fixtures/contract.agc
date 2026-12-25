@@ -22,8 +22,8 @@ struct Model
 end
 
 def main() -> Void
-  screen = logged(Gpui.open("Contract", width: 400, height: 640).unwrap!)
-  app: Ui.App[Model, Msg, Int] = Ui.App(model: Model(), update: &update, view: &view)
+  screen = logged(Gpui.open("Contract", width: 400, height: 640).unwrap!.screen)
+  app: Ui.App[Model, Msg, Gpui.Event] = Ui.App(model: Model(), update: &update, view: &view)
   case Ui.run(screen, app)
     ok(model) -> puts("ended #{model.presses}")
     error(e) -> puts("failed #{e.message}")
@@ -44,7 +44,7 @@ end
 
 private
 
-def logged(screen: Ui.Screen[Int]) -> Ui.Screen[Int]
+def logged(screen: Ui.Screen[Gpui.Event]) -> Ui.Screen[Gpui.Event]
   Ui.Screen(
     draw: ->(lines: List[Wire.Line], same: Bool, heard: Int) {
       result = screen.draw.call(lines, same, heard)
@@ -55,7 +55,7 @@ def logged(screen: Ui.Screen[Int]) -> Ui.Screen[Int]
   )
 end
 
-def said(result: Result[Optional[Ui.Event[Int]]]) -> Result[Optional[Ui.Event[Int]]]
+def said(result: Result[Optional[Ui.Event[Gpui.Event]]]) -> Result[Optional[Ui.Event[Gpui.Event]]]
   case result
     ok(some(event)) -> puts("event #{event}")
     _ -> nil

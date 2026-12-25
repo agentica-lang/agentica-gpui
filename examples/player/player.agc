@@ -28,12 +28,12 @@ TICK_MS = 500
 
 def run(path: String) -> Result[Player]
   start = try opened(path)
-  screen = try Gpui.open("Player", width: 960, height: 640)
+  window = try Gpui.open("Player", width: 960, height: 640)
   # For a machine with no sound, such as the one of a test.
   sound = Playback.start(Playback.device(System.env("PLAYER_SILENT").ok?))
   art = try Path.resolve("#{System.program_name()}/../art")
   last = Ui.run(
-    screen,
+    window.screen,
     Ui.App(
       model: start,
       update: ->(player: Player, msg: Msg) { update(sound, player, msg) },
@@ -59,7 +59,7 @@ def opened(path: String) -> Result[Player]
   end
 end
 
-def subscriptions(player: Player) -> List[Ui.Sub[Msg, Int]]
+def subscriptions(player: Player) -> List[Ui.Sub[Msg, Gpui.Event]]
   return [Ui.Sub.Tick(TICK_MS, Msg.Tick)] if player.playing
 
   []

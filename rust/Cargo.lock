@@ -2128,7 +2128,10 @@ dependencies = [
  "gpui_platform",
  "image",
  "libc",
+ "raw-window-handle",
+ "url",
  "usvg",
+ "x11rb",
 ]
 
 [[package]]

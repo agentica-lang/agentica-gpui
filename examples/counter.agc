@@ -27,9 +27,9 @@ def view(count: Int) -> Node[Msg]
 end
 
 def main() -> Void
-  app: Ui.App[Int, Msg, Int] = Ui.App(model: 0, update: &update, view: &view)
+  app: Ui.App[Int, Msg, Gpui.Event] = Ui.App(model: 0, update: &update, view: &view)
   case Gpui.open("Counter", width: 320, height: 160)
-    ok(screen) -> puts(Ui.run(screen, app))
+    ok(window) -> puts(Ui.run(window.screen, app))
     error(e) -> IO.warn(e.message)
   end
 end

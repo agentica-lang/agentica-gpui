@@ -12,8 +12,8 @@ done
 
 runtime=$(mktemp -d)
 trap 'rm -r "$runtime"' EXIT
-unset WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS
-export XDG_RUNTIME_DIR="$runtime" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$runtime/none" PLAYER_SILENT=1
+unset WAYLAND_DISPLAY WAYLAND_SOCKET
+export XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/none" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$runtime/none" PLAYER_SILENT=1
 export VK_DRIVER_FILES="$drivers" VK_ICD_FILENAMES="$drivers"
 export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
 # With no configuration ALSA finds no device, and the sound servers are looked for where there is none.

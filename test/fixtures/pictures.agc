@@ -6,14 +6,14 @@ import {Node} from "pkg/ui/ui"
 
 def main() -> Void
   folder = System.args()[0]
-  app: Ui.App[Int, Int, Int] = Ui.App(
+  app: Ui.App[Int, Int, Gpui.Event] = Ui.App(
     model: 0,
     update: ->(count: Int, _msg: Int) { Ui.Step(model: count + 1, cmds: [Ui.Cmd.Quit]) },
     view: ->(_count: Int) { view(folder) },
   )
 
   case Gpui.open("Pictures", width: 400, height: 640)
-    ok(screen) -> puts(Ui.run(screen, app))
+    ok(window) -> puts(Ui.run(window.screen, app))
     error(e) -> IO.warn(e.message)
   end
 end

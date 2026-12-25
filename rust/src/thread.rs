@@ -11,6 +11,7 @@ use gpui::{
     WindowingModes, px, size,
 };
 
+use crate::files;
 use crate::image::Stage;
 use crate::link::{Link, Order};
 
@@ -44,6 +45,7 @@ impl Window {
                 let (failed, closing) = (opened.clone(), shared.clone());
                 let ran = catch_unwind(AssertUnwindSafe(|| run(title, width as f32, height as f32, shared, opened)));
                 closing.close();
+                closing.quit();
                 if let Err(payload) = ran {
                     let reason = payload.downcast_ref::<String>().map_or("GPUI stopped", |reason| reason);
                     let _ = failed.send(Err(reason.to_string()));
@@ -99,10 +101,15 @@ fn run(title: String, width: f32, height: f32, link: Arc<Link>, opened: Sender<R
                 }
             };
             let _ = opened.send(Ok(()));
-            while let Order::Show(picture) = link.order().await {
-                let shown = window.update(cx, |stage, _, cx| stage.show(picture, cx));
-                if shown.is_err() {
-                    break;
+            loop {
+                match link.order().await {
+                    Order::Show(picture) => {
+                        if window.update(cx, |stage, _, cx| stage.show(picture, cx)).is_err() {
+                            break;
+                        }
+                    }
+                    Order::Ask(question, dialog) => cx.update(|cx| files::ask(&question, dialog, cx)),
+                    Order::Quit => break,
                 }
             }
             cx.update(|cx| cx.quit());

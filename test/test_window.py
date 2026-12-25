@@ -13,6 +13,7 @@ import unittest
 import wave
 
 from display import Display, save, wait_for
+from portal import Portal
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PICTURES = pathlib.Path(os.environ.get("PICTURES", tempfile.gettempdir()))
@@ -330,6 +331,78 @@ class FlipsTest(WindowTest):
         self.assertLess(memory() - before, 200_000)
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
+
+
+class FilesTest(WindowTest):
+    def files(self, env=None):
+        return self.start("Files", ROOT / "test/fixtures/files.agc", size=(400, 640), env=env)
+
+    def dialogs(self, *answers):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        portal = Portal(folder.name, answers)
+        self.addCleanup(portal.close)
+        return portal, self.files({**os.environ, "DBUS_SESSION_BUS_ADDRESS": portal.address})
+
+    def says(self, program, line):
+        wait_for(lambda: f"{line}\n" in program.lines, line)
+
+    def choose(self, program, index):
+        program.display.click(200, 16 + 155 * index + 71)
+
+    def test_a_drop_gives_all_the_paths(self):
+        program = self.files()
+        odd = ["file:///music/01%20Canci%C3%B3n%20%231.mp3", "file:///music", "file:///50%25%0A.mp3", "file:///not%FFtext.mp3",
+               "https://example.com/a.mp3", "http://localhost/a.mp3", "trash:///a.mp3"]
+        program.display.drop(program.window, 200, 300, odd)
+        self.says(program, r'dropped 3 ["/music/01 Canción #1.mp3", "/music", "/50%\n.mp3"]')
+        # A source that refuses, one that says nothing and one with no files give no event, nor the files of before.
+        program.display.drop(program.window, 200, 300, ["file:///left.mp3"], leaves=True)
+        program.display.drop(program.window, 200, 300, None)
+        program.display.drop(program.window, 200, 300, None, answers=False)
+        program.display.drop(program.window, 200, 300, ["https://example.com/a.mp3"])
+        # More than the 4 KB that GPUI reads, and a line there that is no text.
+        many = [f"/music/{'long ' * 20}{n}.mp3" for n in range(1000)]
+        uris = ["file://" + path.replace(" ", "%20") for path in many]
+        program.display.drop(program.window, 200, 50, [*uris[:900], "file:///\udcff", *uris[900:]])
+        self.says(program, "dropped 1000 [" + ", ".join(f'"{path}"' for path in many) + "]")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines[-1], "ok(2)\n")
+
+    def test_the_dialogs_give_what_the_user_chose(self):
+        portal, program = self.dialogs((0, ["file:///a%20%C3%B1.mp3", "file:///b.mp3"]), (1, []), (0, ["file:///music"]),
+                                       (1, []), (0, ["file:///music/x.m3u8"]), (1, []), (0, ["file:///not%FFtext"]))
+        said = [(1, 'files ok(["/a ñ.mp3", "/b.mp3"])'), (1, "files ok([])"), (2, 'folder ok(some("/music"))'),
+                (2, "folder ok(none)"), (3, 'save ok(some("/music/x.m3u8"))'), (3, "save ok(none)")]
+        for index, line in said:
+            self.choose(program, index)
+            self.says(program, line)
+        self.choose(program, 1)
+        wait_for(lambda: "not UTF-8" in program.lines[-1], "error of the name")
+        self.assertEqual([member for member, _ in portal.asked], ["OpenFile"] * 4 + ["SaveFile"] * 2 + ["OpenFile"])
+        self.assertIn(b"list.m3u8\0", portal.asked[4][1])
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+    def test_a_dialog_that_stays_open_stops_neither_a_drop_nor_the_end(self):
+        portal, program = self.dialogs(None, (0, ["file:///music"]))
+        self.choose(program, 1)
+        wait_for(lambda: portal.asked, "dialog")
+        self.choose(program, 2)
+        self.says(program, 'folder ok(some("/music"))')
+        program.display.drop(program.window, 200, 300, ["file:///a.mp3"])
+        self.says(program, 'dropped 1 ["/a.mp3"]')
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+    def test_a_system_with_no_dialogs_says_so(self):
+        program = self.files()
+        self.choose(program, 1)
+        wait_for(lambda: program.lines, "answer")
+        self.assertIn("the system shows no file dialog, which needs xdg-desktop-portal: ", program.lines[0])
+        program.display.close(program.window)
+        self.assertEqual(program.end()[0], 0)
 
 
 class DeepTest(WindowTest):

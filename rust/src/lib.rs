@@ -2,6 +2,7 @@
 
 #[rustfmt::skip]
 mod gpui_window_native;
+mod files;
 mod image;
 mod link;
 mod svg;
@@ -10,15 +11,19 @@ mod thread;
 mod tree;
 mod view;
 
+use std::sync::Arc;
+
 use agentica_native::{Env, Raise, ResourceArc};
 
-use crate::gpui_window_native::{GpuiWindowNative, Line, Said, module};
+use crate::files::Dialog;
+use crate::gpui_window_native::{GpuiWindowNative, Line, Question, Said, module};
 use crate::thread::Window;
 
 struct GpuiWindow;
 
 impl GpuiWindowNative for GpuiWindow {
-    type Window = Window;
+    type Handle = Window;
+    type Dialog = Arc<Dialog>;
 
     fn open_window(
         _env: Env<'_>,
@@ -44,6 +49,22 @@ impl GpuiWindowNative for GpuiWindow {
 
     fn said(_env: Env<'_>, window: ResourceArc<Window>) -> Result<Result<Said, String>, Raise> {
         Ok(window.link.said())
+    }
+
+    fn ask(
+        _env: Env<'_>,
+        window: ResourceArc<Window>,
+        question: Question,
+    ) -> Result<Result<ResourceArc<Arc<Dialog>>, String>, Raise> {
+        Ok(window.link.ask(question).map(ResourceArc::new))
+    }
+
+    fn answer_signal(_env: Env<'_>, dialog: ResourceArc<Arc<Dialog>>) -> Result<i64, Raise> {
+        Ok(dialog.signal())
+    }
+
+    fn answered(_env: Env<'_>, dialog: ResourceArc<Arc<Dialog>>) -> Result<Result<Vec<String>, String>, Raise> {
+        Ok(dialog.answered())
     }
 }
 

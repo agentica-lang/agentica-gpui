@@ -5,18 +5,19 @@ A native window for the apps of [`ui`](https://www.agentica-lang.com/packages/ui
 ## Map
 
 ```text
-src/gpui.agc             the whole API: `open`, and the `extern module` block of the bridge
+src/gpui.agc             the whole API: the window, its drops and the dialogs, and the `extern module` block of the bridge
 rust/src/thread.rs       the only place that enters GPUI's loop: it opens the window and ends the thread
 rust/src/link.rs         what the tasks and the window share: the last tree, the events, the descriptor to wait on
 rust/src/tree.rs         the lines of `pkg/ui/wire` to a tree; `place` names a widget from one tree to the next
 rust/src/view.rs         draws a tree, turns the mouse into events and keeps the values not answered yet
 rust/src/image.rs        loads the pictures and paints them over the tree, so that an animation does not draw it again
 rust/src/svg.rs          which SVG files are safe to draw
+rust/src/files.rs        files dropped on the window, and the dialogs of the system
 rust/src/theme.rs        the colors, light and dark
 rust/src/gpui_window_native.rs   made by native-gen from src/gpui.agc
 examples/counter.agc     the example of the README
 examples/player/         the music player: model.agc is pure, playback.agc has the sound (package `audio`), art/ its pictures
-test/test_window.py      real windows on a virtual display; test/display.py is its mouse and camera
+test/test_window.py      real windows on a virtual display; test/display.py is its mouse and camera, test/portal.py its file dialogs
 ```
 
 ## Commands
