@@ -1,0 +1,95 @@
+## The text of an .m3u8 list: UTF-8, a path on each line.
+
+import URI from "std/uri"
+
+FORMATS = [".mp3", ".flac", ".wav"]
+LISTS = [".m3u8", ".m3u"]
+MOST_TRACKS = 10_000
+
+## `left_out` counts the lines that are no music of this machine: addresses of the network, other lists, Windows drives.
+struct Listed
+  paths: List[String]
+  left_out: Int
+end
+
+def music?(path: String) -> Bool = ends?(path, FORMATS)
+
+def list?(path: String) -> Bool = ends?(path, LISTS)
+
+def folder_of(path: String) -> String = path.split("/").take(path.split("/").size - 1).join("/")
+
+## The full paths that a list in `folder` names, in order. It stops one after `MOST_TRACKS`.
+def parse(text: String, folder: String) -> Listed
+  paths: List[String] = []
+  left_out = 0
+  for raw in without(String.from_code(0xfeff), text).split("\n")
+    break if paths.size > MOST_TRACKS
+
+    line = raw
+    if raw.end_with?("\r")
+      line = raw.slice(0, raw.length - 1)
+    end
+
+    next if line.strip == "" or line.start_with?("#")
+
+    case path(line, folder)
+      some(path) if music?(path) -> paths = paths.push(path)
+      _ -> left_out += 1
+    end
+  end
+
+  Listed(paths: paths, left_out: left_out)
+end
+
+## A list for a file in `folder`, which `parse` reads back the same. A path under the folder is relative.
+def text(paths: List[String], folder: String) -> String
+  "#EXTM3U\n" + paths.map { |path| "#{line(path, folder)}\n" }.join("")
+end
+
+private
+
+def ends?(path: String, endings: List[String]) -> Bool = endings.any? { |ending| path.downcase.end_with?(ending) }
+
+def without(prefix: String, text: String) -> String
+  return text if not text.start_with?(prefix)
+
+  text.slice(prefix.length, text.length - prefix.length)
+end
+
+def path(line: String, folder: String) -> Optional[String]
+  if line.downcase.start_with?("file://")
+    rest = without("localhost", line.slice(7, line.length - 7))
+    return none if not rest.start_with?("/")
+
+    case URI.decode_uri_component(rest)
+      ok(path) -> return some(path)
+      error(_) -> return none
+    end
+  end
+
+  return some(line) if line.start_with?("/")
+  return none if line.start_with?("\\\\") or drive?(line)
+  return none if line.include?("://") and not line.start_with?(".")
+  return some("#{folder}/#{without("./", line)}") if line.include?("/")
+
+  # A relative path that Windows wrote.
+  some("#{folder}/#{line.replace("\\", "/")}")
+end
+
+def drive?(line: String) -> Bool = line.length > 2 and [":\\", ":/"].include?(line.slice(1, 2))
+
+def line(path: String, folder: String) -> String
+  # No other line can hold these.
+  if path.include?("\n") or path.include?("\r")
+    return "file://" + path.split("/").map { |part| URI.encode_uri_component(part) }.join("/")
+  end
+
+  return path if not path.start_with?("#{folder}/")
+
+  relative = without("#{folder}/", path)
+  # These would read as a comment, an address or a path of Windows.
+  return "./#{relative}" if relative.start_with?("#") or relative.include?(":") or relative.include?("\\")
+  return "./#{relative}" if relative.strip != relative or relative.start_with?("/")
+
+  relative
+end

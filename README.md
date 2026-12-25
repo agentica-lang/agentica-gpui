@@ -55,7 +55,7 @@ After three presses, closing the window prints `ok(3)`.
 
 `Gpui.open(title, width = 480, height = 640)` opens the window and gives a `Gpui.Window`, whose `screen` is for `Ui.run`. The window closes when the task that opened it ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
 
-A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row; with any other widget in the column they are common buttons, and the list goes back to its top when it changes from one to the other. A strong icon button is larger than a quiet one.
+A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row. A row that starts with a button and goes on with texts and icon buttons is one too, and a text makes it grey. It takes only the first of some quick presses at one place, such as a double click (0.4 s on Linux), so that the second one does not meet the next row. With any other widget in the column they are common widgets, and the list goes back to its top when it changes from one to the other. A strong icon button is larger than a quiet one, and a row of only icon buttons is drawn close together.
 
 Files and folders dropped on the window come as `Gpui.Event.Dropped(paths)`, with their full paths, to an app that asks for them:
 
@@ -89,13 +89,21 @@ It follows the light or dark theme of the system. A tree may be 200 nested widge
 
 ## The player
 
-`examples/player` plays the MP3, FLAC and WAV files of a folder, or one file and then the ones after it, with the package [`audio`](https://www.agentica-lang.com/packages/audio/). With no sound output it opens, and says so when a track plays:
+`examples/player` plays MP3, FLAC and WAV files with the package [`audio`](https://www.agentica-lang.com/packages/audio/). With no sound output it opens, and says so when a track plays:
 
 ```sh
 make build
 cd examples/player
-agentica player.agc ~/Music
+agentica player.agc [PATH]
 ```
+
+`PATH` is a folder, a file, which plays with the rest of its own folder after it, or an `.m3u8` list. With no path it opens empty.
+
+- The buttons above the list open files or a list, open a folder, save the list and clear it. What is opened takes the place of the list and plays. The x of a row takes it off the list, never off the disk.
+- Files, folders and lists dropped on the window go to the end of the list.
+- A folder gives its files in order of name, and then those of the folders in it, one after the other. Names that start with a dot and links to folders are left out, and the player says when a folder cannot be read. The list holds 10,000 tracks, and the player says when it was cut.
+- A saved list is an `.m3u8` in UTF-8, with a path on each line, relative for the files under its folder. A list of another program may be up to 16 MiB; addresses of the network, other lists and Windows drives in it are left out, and the player says how many. To save over such a list loses them, and its titles and comments.
+- A file that is gone stays in the list as "missing" and is passed over.
 
 `examples/player/art/ribbons.py` makes its animation with Blender 4.3, on the CPU in some 12 minutes:
 

@@ -152,6 +152,7 @@ def done(device: Device, sound: Sound, order: Order) -> Result[Sound]
       end
 
       play(device, sound.with(tries: 0))
+    Order.Stop -> ok(stopped(sound))
     Order.Look -> looked(device, sound)
   end
 end

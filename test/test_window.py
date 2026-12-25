@@ -188,8 +188,8 @@ class PlayerTest(WindowTest):
         program = self.start("Player", self.PLAYER, folder, size=self.SIZE)
         program.display.still(*self.SIZE)
         # The first track is no audio, and the next press plays another one.
-        program.display.click(700, 82)
-        program.display.click(700, 117)
+        program.display.click(700, 94)
+        program.display.click(700, 129)
         program.display.move(470, 620)
         self.moves(program, 505, 526, "position that moves")
         self.moves(program, 160, 400, "picture that moves")
@@ -248,15 +248,109 @@ class PlayerTest(WindowTest):
         # The libraries of the system say on stderr what they miss.
         self.assertEqual(self.says_why(program)[0], 0)
 
-    def test_an_empty_folder(self):
+    def test_opens_drops_removes_saves_and_clears(self):
+        folder = pathlib.Path(self.folder(["1.wav", "2.wav", "3 ñ #.wav"]))
+        lists = tempfile.TemporaryDirectory()
+        self.addCleanup(lists.cleanup)
+        saved = pathlib.Path(lists.name, "mine.m3u8")
+        chosen = [(1, []), (0, [saved.with_suffix("").as_uri()]), (0, [saved.as_uri()]), (0, [folder.as_uri()])]
+        portal = Portal(lists.name, chosen)
+        self.addCleanup(portal.close)
+        program = self.start("Player", self.PLAYER, size=self.SIZE,
+                             env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": portal.address})
+        files, open_folder, keep, clear = [(x, 48) for x in (809, 843, 877, 911)]
+
+        def panel():
+            line, pixels = 3 * self.SIZE[0], program.display.pixels(*self.SIZE)
+            return b"".join(pixels[y * line + 3 * 480:(y + 1) * line] for y in range(70, 600))
+
+        def changes(x, y, what):
+            before = panel()
+            program.display.click(x, y)
+            program.display.move(700, 620)
+            wait_for(lambda: panel() != before, what)
+
+        empty = panel()
+
+        program.display.click(*files)
+        wait_for(lambda: portal.asked, "dialog")
+        paths = [folder / name for name in ("1.wav", "2.wav", "3 ñ #.wav")]
+        program.display.drop(program.window, 700, 300, [path.as_uri() for path in paths])
+        self.moves(program, 505, 526, "position of the first track")
+        program.display.move(700, 620)
+        three = panel()
+        program.display.drop(program.window, 700, 300, [paths[0].as_uri(), paths[0].as_uri()])
+        wait_for(lambda: panel() != three, "two more tracks")
+        changes(911, 94 + 4 * 35, "row that left")
+        changes(911, 94, "first row that left")
+        program.display.click(*keep)
+        wait_for(lambda: saved.exists() and saved.read_text(), "list")
+        self.assertEqual(saved.read_text(), "".join(f"{line}\n" for line in ["#EXTM3U", *paths[1:], paths[0]]))
+
+        paths[2].unlink()
+        program.display.click(*clear)
+        wait_for(lambda: panel() == empty, "empty list")
+        changes(*files, "list that comes back")
+        self.moves(program, 505, 526, "position of the list")
+        save(program.display.pixels(*self.SIZE), self.SIZE[0], PICTURES / "player-list.png")
+        changes(*open_folder, "tracks of the folder")
+        self.assertEqual([member for member, _ in portal.asked], ["OpenFile", "SaveFile", "OpenFile", "OpenFile"])
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+    def test_a_list_stays_where_it_was_scrolled_to(self):
+        folder = self.folder([f"{n:03}.wav" for n in range(1, 200)])
+        portal = Portal(folder, [(1, []), (0, [pathlib.Path(folder).as_uri()])])
+        self.addCleanup(portal.close)
+        program = self.start("Player", self.PLAYER, folder, size=self.SIZE,
+                             env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": portal.address})
+
+        def lists():
+            line = 3 * self.SIZE[0]
+            pixels = program.display.pixels(*self.SIZE)
+            return b"".join(pixels[y * line + 3 * 480:(y + 1) * line] for y in range(80, 600))
+
+        def changes(before, what):
+            wait_for(lambda: lists() != before, what)
+
+        program.display.move(470, 620)
+        program.display.still(*self.SIZE)
+        first = lists()[120 * 1440:]
+        program.display.move(700, 300)
+        top = lists()
+        for _ in range(10):
+            program.display.click(700, 300, 5)
+        changes(top, "scroll")
+        program.display.still(*self.SIZE)
+        before = lists()
+        program.display.click(700, 300)
+        changes(before, "row that plays")
+        program.display.move(470, 620)
+        self.moves(program, 505, 526, "position that moves")
+        there = lists()
+        # A file that is no music brings the notice, and the dialog to save takes it away.
+        program.display.drop(program.window, 700, 300, [pathlib.Path(__file__).as_uri()])
+        program.display.move(470, 620)
+        changes(there, "notice")
+        program.display.click(877, 48)
+        program.display.move(470, 620)
+        wait_for(lambda: lists() == there, "the same rows")
+        # Another list starts at its top.
+        program.display.click(843, 48)
+        program.display.move(470, 620)
+        wait_for(lambda: lists()[120 * 1440:] == first, "top of the new list")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+    def test_a_folder_with_no_music(self):
         program = self.start("Player", self.PLAYER, self.folder([]), size=self.SIZE)
         program.display.click(236, 564)
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
 
     def test_a_path_with_nothing_to_play_ends_with_no_window(self):
-        for args, code, said in [([], 2, "usage: "), (["/nowhere"], 1, "no file or folder at /nowhere\n"),
-                                 ([__file__], 1, "test_window.py is not an MP3, FLAC or WAV file\n")]:
+        for args, code, said in [(["a", "b"], 2, "usage: "), (["/nowhere"], 1, "no file or folder at /nowhere\n"),
+                                 ([__file__], 1, f"{__file__} is not an MP3, FLAC or WAV file, nor a list\n")]:
             program = Program(self.PLAYER, *args)
             self.addCleanup(program.stop)
             ended, errors = program.end()
