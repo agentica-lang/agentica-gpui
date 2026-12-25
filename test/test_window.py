@@ -172,11 +172,11 @@ class PlayerTest(WindowTest):
     SIZE = (960, 640)
     PLAYER = ROOT / "examples/player/player.agc"
 
-    def folder(self, tracks):
+    def folder(self, tracks, seconds=20):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         if tracks:
-            tone(pathlib.Path(folder.name, "tone"), 20)
+            tone(pathlib.Path(folder.name, "tone"), seconds)
             pathlib.Path(folder.name, "0000 broken.mp3").write_text("not audio")
         for name in tracks:
             pathlib.Path(folder.name, name).hardlink_to(pathlib.Path(folder.name, "tone"))
@@ -309,7 +309,7 @@ class PlayerTest(WindowTest):
         self.assertEqual(program.end(), (0, ""))
 
     def test_a_list_stays_where_it_was_scrolled_to(self):
-        folder = self.folder([f"{n:03}.wav" for n in range(1, 200)])
+        folder = self.folder([f"{n:03}.wav" for n in range(1, 200)], seconds=120)
         portal = Portal(folder, [(1, []), (0, [pathlib.Path(folder).as_uri()])])
         self.addCleanup(portal.close)
         program = self.start("Player", self.PLAYER, folder, size=self.SIZE,
@@ -323,8 +323,11 @@ class PlayerTest(WindowTest):
         def changes(before, what):
             wait_for(lambda: lists() != before, what)
 
+        # The mouse starts over a row, which GPUI only draws again after the mouse was over another one.
+        colors = lambda: {self.rows(program, y, y + 1)[3 * 850:3 * 851] for y in range(94, 590, 35)}
+        program.display.move(700, 300)
         program.display.move(470, 620)
-        program.display.still(*self.SIZE)
+        wait_for(lambda: len(colors()) == 1, "rows with no mouse over them")
         first = lists()[120 * 1440:]
         program.display.move(700, 300)
         top = lists()

@@ -143,8 +143,13 @@ def test_a_track_that_is_picked_in_a_shuffle_leaves_the_others_to_play() -> Resu
     try Test.eq(Model.sides(picked).before, some(3))
   end
 
-  # In the middle: 3 and the second one were heard, and the last one of the order is picked.
+  # One that was heard already plays again, and the others keep their turn.
   second = done(Model.update(playing, Msg.Next))
+  again = done(Model.update(second, Msg.Pick(3)))
+  try Test.eq(Model.sides(again).before, some(second.current))
+  try Test.eq(to_the_end(again).sort, every.select { |path| path != "/#{second.current}" })
+
+  # In the middle: 3 and the second one were heard, and the last one of the order is picked.
   last = to_the_end(second).last
   third = done(Model.update(second, Msg.Pick(second.tracks.find_index { |track| track.path == last }.unwrap!)))
   try Test.eq(Model.sides(third).before, some(second.current))
