@@ -28,7 +28,13 @@ private
 
 TICK_MS = 500
 
-def run(args: List[String]) -> Result[Player]
+# The rows are kept, and not made again for each second of a track: `ui` holds the last 64 trees, and a list is long.
+struct Shown
+  player: Player
+  rows: Node[Msg]
+end
+
+def run(args: List[String]) -> Result[Shown]
   start = Player()
   if not args.empty?
     start = try opened(args[0])
@@ -41,11 +47,11 @@ def run(args: List[String]) -> Result[Player]
   last = Ui.run(
     window.screen,
     Ui.App(
-      model: start,
-      update: ->(player: Player, msg: Msg) { update(window, sound, player, msg) },
-      view: ->(player: Player) { view(art, player) },
+      model: Shown(player: start, rows: rows(art, start.tracks, start.current)),
+      update: ->(shown: Shown, msg: Msg) { updated(art, shown, update(window, sound, shown.player, msg)) },
+      view: ->(shown: Shown) { view(art, shown) },
       cmds: [Ui.Cmd.Run(-> { Msg.Volume(start.volume) })],
-      subscriptions: some(&subscriptions),
+      subscriptions: some(->(shown: Shown) { subscriptions(shown.player) }),
     ),
   )
 
@@ -78,6 +84,17 @@ def of_window(event: Gpui.Event) -> Msg
   case event
     Gpui.Event.Dropped(paths) -> Msg.Dropped(paths)
   end
+end
+
+def updated(art: String, shown: Shown, step: Ui.Step[Player, Msg]) -> Ui.Step[Shown, Msg]
+  before = shown.player
+  after = step.model
+  rows = shown.rows
+  if after.current != before.current or after.tracks != before.tracks
+    rows = rows(art, after.tracks, after.current)
+  end
+
+  Ui.Step(model: Shown(player: after, rows: rows), cmds: step.cmds)
 end
 
 # The disk and the dialogs have commands of their own. The sound gets the orders of the model, one list at a time.
@@ -126,8 +143,8 @@ def asked_to_save(window: Gpui.Window, tracks: List[Track]) -> Msg
   end
 end
 
-def view(art: String, player: Player) -> Node[Msg]
-  Node.Col([Node.Fill(Node.Row([Node.Fill(now_playing(art, player)), Node.Fill(Node.Box(tracks(art, player)))]))])
+def view(art: String, shown: Shown) -> Node[Msg]
+  Node.Col([Node.Fill(Node.Row([Node.Fill(now_playing(art, shown.player)), Node.Fill(Node.Box(tracks(art, shown)))]))])
 end
 
 def picture(player: Player) -> String
@@ -195,12 +212,13 @@ def volume(player: Player) -> Node[Msg]
   ])
 end
 
-def tracks(art: String, player: Player) -> Node[Msg]
+# What a row shows comes from these alone, which `updated` compares.
+def rows(art: String, tracks: List[Track], current: Int) -> Node[Msg]
   cross = "#{art}/icons/remove.svg"
   rows: List[Node[Msg]] = []
-  for track in player.tracks
+  for track in tracks
     tone = Ui.Tone.Quiet
-    if rows.size == player.current
+    if rows.size == current
       tone = Ui.Tone.Strong
     end
 
@@ -213,6 +231,11 @@ def tracks(art: String, player: Player) -> Node[Msg]
     rows = rows.push(Node.Row(row.push(remove)))
   end
 
+  Node.Scroll("tracks", Node.Col(rows))
+end
+
+def tracks(art: String, shown: Shown) -> Node[Msg]
+  player = shown.player
   head = [tools(art, player)]
   if player.notice != ""
     head = head.push(Ui.text(player.notice, Ui.Look.Note))
@@ -221,7 +244,7 @@ def tracks(art: String, player: Player) -> Node[Msg]
   return Node.Col([Node.Col(head)] + how_to_start()) if player.tracks.empty?
 
   # The list keeps its place in the tree, and so where it was scrolled to, when the notice comes and goes.
-  Node.Col([Node.Col(head), Node.Scroll("tracks", Node.Col(rows))])
+  Node.Col([Node.Col(head), shown.rows])
 end
 
 def how_to_start() -> List[Node[Msg]]
