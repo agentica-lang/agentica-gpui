@@ -20,7 +20,8 @@ use image::codecs::{gif::GifDecoder, jpeg::JpegDecoder, png::PngDecoder, webp::W
 use image::metadata::Orientation;
 use image::{AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, Limits};
 
-use crate::link::{Link, Picture as Tree};
+use crate::canvas::Canvases;
+use crate::link::{Link, Picture as Tree, Shapes};
 use crate::svg;
 use crate::tree::{Kind, Node};
 use crate::view::View;
@@ -316,14 +317,21 @@ fn collect<'a>(node: &'a Node, found: &mut Vec<&'a Node>) {
 pub struct Stage {
     view: Entity<View>,
     images: Images,
+    canvases: Canvases,
     next: Option<Task<()>>,
 }
 
 impl Stage {
     pub fn new(link: Arc<Link>, cx: &mut Context<Self>) -> Self {
         let images = Images::default();
-        let shared = images.clone();
-        Stage { view: cx.new(|_| View::new(link, shared)), images, next: None }
+        let canvases = Canvases::default();
+        let (shared, places) = (images.clone(), canvases.clone());
+        Stage { view: cx.new(|_| View::new(link, shared, places)), images, canvases, next: None }
+    }
+
+    pub fn paint(&mut self, shapes: Shapes, cx: &mut Context<Self>) {
+        self.canvases.show(shapes);
+        cx.notify();
     }
 
     pub fn show(&mut self, tree: Tree, cx: &mut Context<Self>) {
@@ -336,8 +344,9 @@ impl Stage {
 
 impl Render for Stage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (images, stage) = (self.images.clone(), cx.entity());
+        let (images, canvases, stage) = (self.images.clone(), self.canvases.clone(), cx.entity());
         let paint = move |_, _, window: &mut Window, cx: &mut gpui::App| {
+            canvases.paint(window);
             let next = images.paint(window);
             stage.update(cx, |stage, cx| {
                 stage.next = next.map(|wait| {

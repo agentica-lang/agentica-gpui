@@ -1,6 +1,6 @@
 //! What the tasks of the program and the thread of the window share.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::future::poll_fn;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
@@ -10,7 +10,7 @@ use std::task::{Poll, Waker};
 use std::time::{Duration, Instant};
 
 use crate::files::{Dialog, check};
-use crate::gpui_window_native::{Question, Said};
+use crate::gpui_window_native::{Picture as Painted, Question, Said, Shape};
 use crate::tree::Node;
 
 /// How long an app has to end by itself once its window is closed.
@@ -25,7 +25,11 @@ pub struct Picture {
     pub heard: i64,
 }
 
+/// What each canvas shows, by its key.
+pub type Shapes = HashMap<String, Arc<Vec<Shape>>>;
+
 pub enum Order {
+    Paint(Shapes),
     Show(Picture),
     Ask(Question, Arc<Dialog>),
     Quit,
@@ -42,6 +46,9 @@ pub struct Link {
 struct State {
     picture: Option<Picture>,
     fresh: bool,
+    /// Of the canvases of the last tree, and of the next one, whose shapes come before it.
+    shapes: Shapes,
+    painted: bool,
     quit: bool,
     waker: Option<Waker>,
     events: VecDeque<Said>,
@@ -65,7 +72,11 @@ impl Link {
 
     /// Gives the version of the tree. A closed window takes it and shows nothing.
     pub fn show(&self, root: Option<Node>, heard: i64) -> Result<i64, String> {
+        let canvases = root.as_ref().map(Node::canvases);
         let mut state = self.state();
+        if let Some(keys) = canvases {
+            state.shapes.retain(|key, _| keys.iter().any(|known| known == key));
+        }
         let version = state.picture.as_ref().map_or(1, |last| last.version + 1);
         let root = match (root, &state.picture) {
             (Some(root), _) => Arc::new(root),
@@ -76,6 +87,13 @@ impl Link {
         state.fresh = true;
         wake(state);
         Ok(version)
+    }
+
+    pub fn paint(&self, pictures: Vec<Painted>) {
+        let mut state = self.state();
+        state.shapes.extend(pictures.into_iter().map(|picture| (picture.key, Arc::new(picture.shapes))));
+        state.painted = true;
+        wake(state);
     }
 
     pub fn quit(&self) {
@@ -102,7 +120,7 @@ impl Link {
         Ok(dialog)
     }
 
-    /// The next thing for the window to do. Of the trees that came together it gives the last one.
+    /// The next thing for the window to do. Of the trees that came together it gives the last one, after the shapes.
     pub async fn order(&self) -> Order {
         poll_fn(|cx| {
             let mut state = self.state();
@@ -111,6 +129,10 @@ impl Link {
             }
             if let Some((question, dialog)) = state.questions.pop_front() {
                 return Poll::Ready(Order::Ask(question, dialog));
+            }
+            if state.painted {
+                state.painted = false;
+                return Poll::Ready(Order::Paint(state.shapes.clone()));
             }
             if state.fresh
                 && let Some(picture) = state.picture.clone()
@@ -191,6 +213,8 @@ fn wake(mut state: MutexGuard<'_, State>) {
 #[cfg(test)]
 mod tests {
     use std::io::ErrorKind;
+    use std::pin::pin;
+    use std::task::Context;
 
     use super::*;
     use crate::gpui_window_native::Line;
@@ -221,6 +245,36 @@ mod tests {
         let second = link.state().picture.clone().unwrap();
         assert!(Arc::ptr_eq(&first.root, &second.root));
         assert_eq!((second.version, second.heard), (2, 4));
+    }
+
+    #[test]
+    fn the_shapes_of_the_next_tree_stay_and_those_of_a_canvas_that_left_go() {
+        let link = Link::new().unwrap();
+        let canvas = |key: &str| {
+            let texts = vec![key.to_string(), String::new()];
+            tree(vec![Line { kind: 16, flags: 0, fills: true, value: 0, children: 0, texts }]).ok()
+        };
+        let paint = |key: &str| link.paint(vec![Painted { key: key.to_string(), shapes: vec![] }]);
+        let keys = || {
+            let mut keys: Vec<_> = link.state().shapes.keys().cloned().collect();
+            keys.sort();
+            keys
+        };
+        let next = || pin!(link.order()).poll(&mut Context::from_waker(Waker::noop()));
+
+        paint("a");
+        link.show(canvas("a"), 0).unwrap();
+        paint("b");
+        // The window is late: the shapes of both come before a tree.
+        assert!(matches!(next(), Poll::Ready(Order::Paint(shapes)) if shapes.len() == 2));
+        assert!(matches!(next(), Poll::Ready(Order::Show(_))));
+        assert!(next().is_pending());
+        link.show(canvas("b"), 0).unwrap();
+        assert_eq!(keys(), ["b"]);
+        link.show(None, 0).unwrap();
+        assert_eq!(keys(), ["b"]);
+        link.show(spacer(), 0).unwrap();
+        assert!(keys().is_empty());
     }
 
     #[test]

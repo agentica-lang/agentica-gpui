@@ -26,6 +26,7 @@ def open(title: String, width: Int = 480, height: Int = 640) -> Result[Window]
   screen: Ui.Screen[Event] = Ui.Screen(
     draw: ->(lines: List[Wire.Line], same: Bool, heard: Int) { draw(window, lines, same, heard) },
     next_event: ->(ms: Int) { next_event(window, signal, ms) },
+    paint: some(->(pictures: List[Wire.Picture]) { painted(window, pictures) }),
   )
 
   ok(Window(screen: screen, handle: window))
@@ -69,6 +70,8 @@ extern module "gpui_window"
   def signal(window: Handle) -> Int
   ## Shows the tree, or the last one again when `lines` is none, and gives its version.
   def show(window: Handle, lines: Optional[List[Wire.Line]], heard: Int) -> Result[Int]
+  ## Shows the shapes of these canvases, and the others stay as they are.
+  def paint(window: Handle, pictures: List[Wire.Picture]) -> Void
   def said(window: Handle) -> Result[Said]
   def ask(window: Handle, question: Question) -> Result[Dialog]
   ## The descriptor that can be read once `answered` has the answer.
@@ -80,6 +83,11 @@ def draw(window: Handle, lines: List[Wire.Line], same: Bool, heard: Int) -> Resu
   return show(window, none, heard) if same
 
   show(window, some(lines), heard)
+end
+
+def painted(window: Handle, pictures: List[Wire.Picture]) -> Result[Void]
+  paint(window, pictures)
+  ok()
 end
 
 def next_event(window: Handle, signal: Int, ms: Int) -> Result[Optional[Ui.Event[Event]]]

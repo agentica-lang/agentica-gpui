@@ -2,7 +2,7 @@ AGENTICA ?= agentica
 PYTHON ?= python3
 
 NATIVE_GEN = deps/native-gen/cli.agc
-SOURCES = src/gpui.agc examples/counter.agc test/fixtures/contract.agc test/fixtures/deep.agc test/fixtures/pictures.agc test/fixtures/flips.agc test/fixtures/files.agc examples/player/player.agc
+SOURCES = src/gpui.agc examples/counter.agc test/fixtures/contract.agc test/fixtures/deep.agc test/fixtures/pictures.agc test/fixtures/flips.agc test/fixtures/files.agc test/fixtures/canvas.agc examples/player/player.agc
 
 .PHONY: deps build check unit window test
 

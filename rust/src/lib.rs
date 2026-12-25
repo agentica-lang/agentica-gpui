@@ -2,6 +2,7 @@
 
 #[rustfmt::skip]
 mod gpui_window_native;
+mod canvas;
 mod files;
 mod image;
 mod link;
@@ -16,7 +17,7 @@ use std::sync::Arc;
 use agentica_native::{Env, Raise, ResourceArc};
 
 use crate::files::Dialog;
-use crate::gpui_window_native::{GpuiWindowNative, Line, Question, Said, module};
+use crate::gpui_window_native::{GpuiWindowNative, Line, Picture, Question, Said, module};
 use crate::thread::Window;
 
 struct GpuiWindow;
@@ -45,6 +46,11 @@ impl GpuiWindowNative for GpuiWindow {
         heard: i64,
     ) -> Result<Result<i64, String>, Raise> {
         Ok(lines.map(tree::tree).transpose().and_then(|root| window.link.show(root, heard)))
+    }
+
+    fn paint(_env: Env<'_>, window: ResourceArc<Window>, pictures: Vec<Picture>) -> Result<(), Raise> {
+        window.link.paint(pictures);
+        Ok(())
     }
 
     fn said(_env: Env<'_>, window: ResourceArc<Window>) -> Result<Result<Said, String>, Raise> {

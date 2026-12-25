@@ -11,6 +11,7 @@ use gpui::{
     SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, relative, size, svg, uniform_list,
 };
 
+use crate::canvas::Canvases;
 use crate::files::{dropped, left};
 use crate::image::{Images, Load, room};
 use crate::link::{Link, Picture};
@@ -33,6 +34,7 @@ pub struct View {
     held: HashMap<u64, Held>,
     dragged: Option<u64>,
     pub images: Images,
+    canvases: Canvases,
 }
 
 /// A widget of the tree that is on the screen, for its events.
@@ -44,8 +46,8 @@ struct Target {
 }
 
 impl View {
-    pub fn new(link: Arc<Link>, images: Images) -> Self {
-        View { link, picture: None, held: HashMap::new(), dragged: None, images }
+    pub fn new(link: Arc<Link>, images: Images, canvases: Canvases) -> Self {
+        View { link, picture: None, held: HashMap::new(), dragged: None, images, canvases }
     }
 
     pub fn show(&mut self, picture: Picture) {
@@ -82,6 +84,7 @@ impl Render for View {
             .on_file_drop_exit(|_, window, _| left(window));
         let Some(Picture { root, version, .. }) = self.picture.clone() else { return page };
         self.images.load(&root, window, cx);
+        self.canvases.clear();
         let painter = Painter { view: self, theme, version, entity: cx.entity() };
         let fills = root.fills || matches!(root.kind, Kind::Col | Kind::Scroll | Kind::Web);
         page.flex().flex_col().child(if fills { painter.filled(&root) } else { painter.widget(&root).min_h_0() })
@@ -140,6 +143,7 @@ impl Painter<'_> {
             Kind::Web => self.missing(shell, "Web pages are not supported yet"),
             Kind::Image => self.image(shell, node, false),
             Kind::IconButton => self.icon_button(shell, node),
+            Kind::Canvas => named(shell, &node.texts[1]).child(self.view.canvases.room(node.texts[0].clone())),
         }
     }
 
@@ -149,7 +153,7 @@ impl Painter<'_> {
         let part = |(at, child): (usize, &Node)| {
             let widget = self.widget(child);
             let widget = match child.kind {
-                Kind::Col | Kind::Box | Kind::Scroll => widget.self_stretch(),
+                Kind::Col | Kind::Box | Kind::Scroll | Kind::Canvas => widget.self_stretch(),
                 _ => widget,
             };
             match child.kind {
@@ -240,8 +244,7 @@ impl Painter<'_> {
             }
             Load::Ready(picture) => {
                 let size = picture.size();
-                let label = &node.texts[1];
-                let shell = shell.when(!label.is_empty(), |shell| shell.role(Role::Image).aria_label(label.clone()));
+                let shell = named(shell, &node.texts[1]);
                 let room = room(picture, self.view.images.clone());
                 if bounded {
                     return shell.child(room);
@@ -425,6 +428,11 @@ impl Painter<'_> {
     fn target(&self, node: &Node) -> Target {
         Target { version: self.version, number: node.number, place: node.place }
     }
+}
+
+/// A picture, by its label. One with none says nothing.
+fn named(shell: Stateful<Div>, label: &SharedString) -> Stateful<Div> {
+    shell.when(!label.is_empty(), |shell| shell.role(Role::Image).aria_label(label.clone()))
 }
 
 fn is_item(node: &Node) -> bool {
