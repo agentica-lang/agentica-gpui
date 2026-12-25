@@ -1,6 +1,10 @@
 ## What the player shows and how a message changes it, with no window, no sound and no disk.
 
+import {Look, Scene} from "picture"
+import Picture from "picture"
 import Playlist from "playlist"
+import Turns from "turns"
+import {Repeat} from "turns"
 
 ## `id` names a row while it is in the list, as the same file may be there twice.
 struct Track
@@ -23,7 +27,7 @@ end
 
 ## `orders` wait for the sound, which does one list of them at a time: it is `busy` until `Msg.Heard` comes. `passing`
 ## says that nobody picked the track, so that one that is gone is passed over. `notice` is about the list, and
-## `lists` counts the ones that were opened.
+## `lists` counts the ones that were opened. `deck` has the ids in the order of a shuffle, which comes from `seed`.
 struct Player
   tracks: List[Track] = []
   current: Int = -1
@@ -39,13 +43,27 @@ struct Player
   asking: Bool = false
   orders: List[Order] = []
   busy: Bool = false
+  options: Bool = false
+  look: Look = Look.Ribbons
+  repeat: Repeat = Repeat.Off
+  shuffle: Bool = false
+  deck: List[Int] = []
+  seed: Int = 0
+  scene: Optional[Scene] = none
 end
 
-## `length` and `position` are in seconds, and zero with no track.
+## The ids of the tracks before and after the current one, that are there.
+struct Sides
+  before: Optional[Int]
+  after: Optional[Int]
+end
+
+## `length` and `position` are in seconds, and zero with no track. `bands` is how strong the sound is now, from low to high.
 struct Status
   length: Float
   position: Float
   ended: Bool
+  bands: List[Float] = []
 end
 
 enum Order
@@ -61,6 +79,8 @@ end
 enum Msg
   ## The track with that id.
   Pick(Int)
+  Previous
+  Next
   Remove(Int)
   Clear
   ## These four are work for the disk, and the ones after them what came of it.
@@ -77,6 +97,12 @@ enum Msg
   Volume(Float)
   Tick
   Heard(Result[Status])
+  ## The bands for the next frame of the picture, the only thing that it changes.
+  Frame(List[Float])
+  Options
+  Look(Look)
+  Repeat(Repeat)
+  Shuffle(Bool)
 end
 
 ## The paths that are music, in the same order.
@@ -84,20 +110,15 @@ def tracks(paths: List[String]) -> List[Track]
   paths.select { |path| Playlist.music?(path) }.map { |path| Track(name: name(path), path: path) }
 end
 
-## The id of the track before the current one, and of the one after it, that are there.
-def before(player: Player) -> Optional[Int]
-  there = player.tracks.take([player.current, 0].max.unwrap!).select { |track| not track.missing }
-  return none if there.empty?
-
-  some(there.last.id)
+def sides(player: Player) -> Sides
+  ids = in_order(player)
+  Sides(before: beside(player, ids, -1), after: beside(player, ids, 1))
 end
 
-def after(player: Player) -> Optional[Int]
-  index = playable(player, player.current + 1)
-  return none if index < 0
+def scene(player: Player) -> Scene = player.scene.unwrap_or(Picture.rest())
 
-  some(player.tracks[index].id)
-end
+## Whether the picture needs frames.
+def moving?(player: Player) -> Bool = player.look != Look.Ribbons and Picture.moving?(scene(player), player.playing)
 
 ## A list in the place of the one before. It starts with `playing`.
 def opened(player: Player, found: Found, playing: Bool) -> Player
@@ -106,12 +127,17 @@ def opened(player: Player, found: Found, playing: Bool) -> Player
   fresh = added(cleared(player).with(lists: player.lists + 1), found)
   return fresh if not playing
 
-  passed(fresh, found.start)
+  start = playable(fresh, found.start)
+  return started(fresh) if player.shuffle or start < 0
+
+  passed(fresh, some(fresh.tracks[start].id))
 end
 
 def update(player: Player, msg: Msg) -> Player
   case msg
-    Msg.Pick(id) -> begun(player.with(notice: ""), index_of(player, id), 0.0)
+    Msg.Pick(id) -> begun(player.with(notice: "", deck: picked(player, id)), index_of(player, id), 0.0)
+    Msg.Previous -> begun(player.with(notice: ""), index_of(player, sides(player).before.unwrap_or(-1)), 0.0)
+    Msg.Next -> begun(player.with(notice: ""), index_of(player, sides(player).after.unwrap_or(-1)), 0.0)
     Msg.Remove(id) -> removed(player.with(notice: ""), index_of(player, id))
     Msg.Clear -> cleared(player)
     Msg.Save if player.tracks.empty? -> player
@@ -127,9 +153,9 @@ def update(player: Player, msg: Msg) -> Player
     Msg.Saved(error(e)) -> player.with(asking: false, notice: "The list is not saved: #{e.message}")
     Msg.Toggle ->
       return begun(player, player.current, player.position) if player.problem != ""
-      return passed(player, 0) if player.current < 0
+      return started(player) if player.current < 0
 
-      asked(player.with(playing: not player.playing), [Order.Play(not player.playing)])
+      asked(awake(player.with(playing: not player.playing)), [Order.Play(not player.playing)])
     Msg.Seek(second) -> asked(player.with(position: second), [Order.Seek(second)])
     Msg.Volume(share) -> asked(player.with(volume: share), [Order.Volume(share)])
     Msg.Tick ->
@@ -137,6 +163,14 @@ def update(player: Player, msg: Msg) -> Player
 
       asked(player, [Order.Look])
     Msg.Heard(result) -> heard(player.with(busy: false), result)
+    Msg.Frame(bands) -> player.with(scene: some(Picture.moved(scene(player), bands)))
+    Msg.Options -> player.with(options: not player.options)
+    Msg.Look(look) -> player.with(look: look)
+    Msg.Repeat(repeat) -> player.with(repeat: repeat)
+    Msg.Shuffle(on) ->
+      # The one that plays is the first of the order.
+      shuffled = dealt(player.with(shuffle: on, deck: []), player.tracks.map { |track| track.id })
+      shuffled.with(deck: picked(shuffled.with(current: -1), current_id(player)))
   end
 end
 
@@ -148,6 +182,53 @@ def name(path: String) -> String
 end
 
 def index_of(player: Player, id: Int) -> Int = player.tracks.find_index { |track| track.id == id }.unwrap_or(-1)
+
+def current_id(player: Player) -> Int
+  return -1 if player.current < 0
+
+  player.tracks[player.current].id
+end
+
+def dealt(player: Player, ids: List[Int]) -> Player
+  return player.with(deck: []) if not player.shuffle
+
+  deal = Turns.shuffled(ids, player.seed)
+  player.with(deck: player.deck + deal.ids, seed: deal.seed)
+end
+
+# The deck with that track right after the current one, or first when there is none, so that the others keep
+# their turn.
+def picked(player: Player, id: Int) -> List[Int]
+  current = current_id(player)
+  return player.deck if id == current or not player.deck.include?(id)
+
+  others = player.deck.select { |other| other != id }
+  place = others.find_index { |other| other == current }.unwrap_or(-1) + 1
+  others.take(place) + [id] + others.drop(place)
+end
+
+# With the current one, and without the others that are gone.
+def in_order(player: Player) -> List[Int]
+  current = current_id(player)
+  ids = player.tracks.select { |track| not track.missing or track.id == current }.map { |track| track.id }
+  return ids if not player.shuffle
+
+  known: Map[Int, Bool] = {}
+  for id in ids
+    known = known.put(id, true)
+  end
+
+  player.deck.select { |id| known.key?(id) }
+end
+
+def after(player: Player) -> Optional[Int] = sides(player).after
+
+def beside(player: Player, ids: List[Int], step: Int) -> Optional[Int]
+  case Turns.neighbour(ids, current_id(player), step, player.repeat == Repeat.All)
+    some(id) if player.current < 0 or id != current_id(player) or not player.tracks[player.current].missing -> some(id)
+    _ -> none
+  end
+end
 
 def playable(player: Player, from: Int) -> Int
   for index in from...player.tracks.size
@@ -168,7 +249,8 @@ def added(player: Player, found: Found) -> Player
   end
 
   whole = found.with(cut: found.cut or found.tracks.size > room.size)
-  noticed(player.with(tracks: player.tracks + more, last_id: id), whole)
+  larger = player.with(tracks: player.tracks + more, last_id: id)
+  noticed(dealt(larger, more.map { |track| track.id }), whole)
 end
 
 def noticed(player: Player, found: Found) -> Player
@@ -184,7 +266,7 @@ def noticed(player: Player, found: Found) -> Player
   player.with(notice: "")
 end
 
-def cleared(player: Player) -> Player = silent(player.with(tracks: [], notice: ""))
+def cleared(player: Player) -> Player = silent(player.with(tracks: [], deck: [], notice: ""))
 
 def silent(player: Player) -> Player
   asked(player.with(current: -1, playing: false, position: 0.0, length: 0.0, problem: ""), [Order.Stop])
@@ -197,19 +279,25 @@ def removed(player: Player, index: Int) -> Player
   return less if index > player.current
   return less.with(current: player.current - 1) if index < player.current
 
-  following = playable(less, index)
-  return silent(less) if not player.playing or following < 0
+  following = after(player)
+  return silent(less) if not player.playing or following.none? or following == some(current_id(player))
 
-  begun(less, following, 0.0).with(passing: true)
+  passed(less.with(current: -1), following)
 end
 
-# The first one from there that is not gone.
-def passed(player: Player, from: Int) -> Player
-  index = playable(player, from)
+# From silence, with the first one in the order.
+def started(player: Player) -> Player
   return player if player.tracks.empty?
-  return player.with(notice: "The files of this list are not there") if index < 0
 
-  begun(player, index, 0.0).with(passing: true)
+  first = after(player.with(current: -1))
+  return player.with(notice: "The files of this list are not there") if first.none?
+
+  passed(player, first)
+end
+
+# Nobody picked the track with that id.
+def passed(player: Player, id: Optional[Int]) -> Player
+  begun(player, index_of(player, id.unwrap_or(-1)), 0.0).with(passing: true)
 end
 
 def asked(player: Player, orders: List[Order]) -> Player = player.with(orders: player.orders + orders)
@@ -217,17 +305,25 @@ def asked(player: Player, orders: List[Order]) -> Player = player.with(orders: p
 def begun(player: Player, index: Int, second: Float) -> Player
   return player if index < 0 or index >= player.tracks.size
 
-  started = player.with(current: index, playing: true, passing: false, position: second, length: 0.0, problem: "")
-  asked(started, [Order.Start(player.tracks[index].path, second)])
+  fresh = player.with(current: index, playing: true, passing: false, position: second, length: 0.0, problem: "")
+  asked(awake(fresh), [Order.Start(player.tracks[index].path, second)])
 end
+
+# The picture waits for sound again.
+def awake(player: Player) -> Player = player.with(scene: some(scene(player).with(quiet: 0)))
 
 # What the sound said is old when more orders wait for it, and it has no track after a problem.
 def heard(player: Player, result: Result[Status]) -> Player
   case result
     ok(status) if player.orders.empty? and player.problem == "" ->
       now = marked(player, false).with(position: status.position, length: status.length)
+      if Picture.sounds?(status.bands)
+        now = awake(now)
+      end
+
       return now if not (status.ended and player.playing)
-      return passed(now, player.current + 1) if playable(now, player.current + 1) >= 0
+      return begun(now, now.current, 0.0) if now.repeat == Repeat.One
+      return passed(now, after(now)) if after(now).some?
 
       asked(now.with(playing: false, position: 0.0), [Order.Play(false), Order.Seek(0.0)])
     ok(_) -> player
@@ -238,10 +334,10 @@ def heard(player: Player, result: Result[Status]) -> Player
 end
 
 def gone(player: Player) -> Player
-  after = marked(player, true)
-  return passed(after, player.current + 1) if player.passing and playable(after, player.current + 1) >= 0
+  lost = marked(player, true)
+  return passed(lost, after(lost)) if player.passing and after(lost).some?
 
-  after.with(playing: false, problem: "there is no file at #{player.tracks[player.current].path}")
+  lost.with(playing: false, problem: "there is no file at #{player.tracks[player.current].path}")
 end
 
 def marked(player: Player, missing: Bool) -> Player
