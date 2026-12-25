@@ -2,6 +2,7 @@
 
 import Audio from "pkg/audio/audio"
 import {Order, Status} from "model"
+import Picture from "picture"
 
 WAIT_MS = 1000
 
@@ -61,7 +62,7 @@ def remedy(tries: Int, played: Float) -> Remedy
   Remedy.GiveUp
 end
 
-## Does the orders one after another, and says how the track is after them.
+## Does the orders one after another, and says how the track is after them. With none it only looks.
 def perform(player: Player, orders: List[Order]) -> Result[Status]
   answer: Channel[Result[Status]] = Channel.new(1)
   try player.requests.send(Request(orders: orders, answer: answer), WAIT_MS)
@@ -232,7 +233,12 @@ end
 def status(sound: Sound) -> Status
   case sound.deck
     some(deck) ->
-      Status(length: Audio.length(deck.track), position: Audio.position(deck.track), ended: Audio.ended?(deck.track))
+      Status(
+        length: Audio.length(deck.track),
+        position: Audio.position(deck.track),
+        ended: Audio.ended?(deck.track),
+        bands: Audio.bands(deck.track, Picture.BANDS),
+      )
     none -> Status(length: 0.0, position: 0.0, ended: false)
   end
 end

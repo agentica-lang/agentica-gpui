@@ -55,6 +55,15 @@ class Program:
     def next(self, pattern, seen):
         return wait_for(lambda: self.last(pattern) if self.last(pattern) != seen else None, f"line after {seen}")
 
+    def cpu(self):
+        """The seconds that the program worked in the next one."""
+        def used():
+            fields = pathlib.Path(f"/proc/{self.process.pid}/stat").read_text().rpartition(")")[2].split()
+            return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+        before = used()
+        time.sleep(1)
+        return used() - before
+
     def end(self):
         code = self.process.wait(20)
         self.ended = True
@@ -227,7 +236,7 @@ class PlayerTest(WindowTest):
     def says_why(self, program):
         """The line under the title is long, and nothing plays."""
         def line():
-            rows = self.rows(program, 480, 500, 440)
+            rows = self.rows(program, 472, 492, 440)
             return len({rows[at:at + 3] for y in range(20) for at in range(3 * (440 * y + 300), 3 * 440 * (y + 1), 3)})
 
         wait_for(lambda: line() > 1, "problem of the track")
@@ -343,6 +352,31 @@ class PlayerTest(WindowTest):
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
 
+    def test_the_options_change_the_picture_which_rests_with_the_sound(self):
+        program = self.start("Player", self.PLAYER, self.folder(["1.wav", "2.wav"]), size=self.SIZE)
+        gear, bars, close, play = (440, 607), (640, 128), (700, 296), (236, 555)
+        back = bytes((0x0E, 0x0E, 0x16))
+        corner = lambda: self.rows(program, 30, 31, 460)[3 * 440:3 * 441]
+        panel = lambda: b"".join(self.rows(program, y, y + 1)[3 * 480:] for y in range(70, 600, 5))
+        program.display.still(*self.SIZE)
+        closed = panel()
+        program.display.click(*gear)
+        wait_for(lambda: panel() != closed, "options")
+        program.display.click(*bars)
+        wait_for(lambda: corner() == back, "bars")
+        rest = self.rows(program, 20, 400, 460)
+        program.display.click(700, 377)
+        wait_for(lambda: self.rows(program, 20, 250, 460) != rest[:3 * 460 * 230], "a high bar")
+        program.display.click(*play)
+        wait_for(lambda: self.rows(program, 20, 400, 460) == rest, "bars at rest")
+        self.assertLess(program.cpu(), 0.2)
+        program.display.click(*close)
+        program.display.move(470, 630)
+        # The track that was picked is another row now.
+        wait_for(lambda: panel()[-3 * 480 * 60:] == closed[-3 * 480 * 60:], "the list alone")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
     def test_a_folder_with_no_music(self):
         program = self.start("Player", self.PLAYER, self.folder([]), size=self.SIZE)
         program.display.click(236, 564)
@@ -416,15 +450,6 @@ class CanvasTest(WindowTest):
     def next(self):
         self.program.display.click(200, 32)
 
-    def cpu(self):
-        """The seconds that the program worked in the next one."""
-        def used():
-            fields = pathlib.Path(f"/proc/{self.program.process.pid}/stat").read_text().rpartition(")")[2].split()
-            return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
-        before = used()
-        time.sleep(1)
-        return used() - before
-
     def right(self, shot):
         """The shapes of the fixture, in the place that the first one fills."""
         width, height = self.program.size
@@ -466,12 +491,12 @@ class CanvasTest(WindowTest):
         middle = lambda shot: shot(200, 280)
         self.shows("a frame", lambda shot: middle(shot) == self.RED)
         self.shows("another frame", lambda shot: middle(shot) == self.BLUE)
-        moving = self.cpu()
+        moving = program.cpu()
         self.next()
         program.display.move(5, 5)
         program.display.still(*program.size)
         # At rest nothing is drawn.
-        self.assertLess(self.cpu(), moving / 2)
+        self.assertLess(program.cpu(), moving / 2)
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
         self.assertRegex(program.lines[-1], r"^ok\(Model\(step: 4, frames: \d+\)\)$")

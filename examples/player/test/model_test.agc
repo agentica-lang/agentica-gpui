@@ -1,5 +1,7 @@
 import {Found, Msg, Order, Player, Status, Track} from "../model"
 import Model from "../model"
+import {Look} from "../picture"
+import {Repeat} from "../turns"
 
 def test_keeps_the_audio_files_with_any_name() -> Result[Void]
   names = ["01 Canción 🎵.mp3", "B.FLAC", "cover.jpg", "notes.wav.txt", "ñ.b.wav"]
@@ -100,12 +102,84 @@ def test_a_track_that_lost_its_sound_goes_on_from_there() -> Result[Void]
   Test.eq(Model.update(louder, Msg.Toggle).orders, [Order.Start("/0", 4.0)])
 end
 
+def test_a_shuffle_plays_each_track_once_and_goes_back() -> Result[Void]
+  first = done(Model.update(player(8), Msg.Pick(3)))
+  playing = Model.update(first, Msg.Shuffle(true))
+  try Test.eq([playing.current, playing.orders.size], [3, 0])
+  # Two that come later are played too, and one that left is not.
+  more = Model.update(playing, Msg.Added(Found(tracks: Model.tracks(["/a.mp3", "/b.mp3"]))))
+  order = to_the_end(Model.update(more, Msg.Remove(5)))
+  try Test.eq(order.sort, ["/0", "/1", "/2", "/3", "/4", "/6", "/7", "/a.mp3", "/b.mp3"])
+  try Test.eq(order[0], "/3")
+  try Test.assert(order != order.sort, "the shuffle keeps the order")
+  other = to_the_end(Model.update(first.with(seed: 7), Msg.Shuffle(true)))
+  try Test.assert(other != to_the_end(playing), "each seed gives the same order")
+
+  next = Model.update(playing, Msg.Pick(Model.after(playing).unwrap!))
+  try Test.eq(Model.before(next), some(3))
+  try Test.eq(Model.before(playing), none)
+  # Without the shuffle the list goes on from the track that plays.
+  Test.eq(Model.after(Model.update(playing, Msg.Shuffle(false))), some(4))
+end
+
+def test_repeats_all_or_one() -> Result[Void]
+  last = done(Model.update(player(3), Msg.Pick(2)))
+  all = Model.update(last, Msg.Repeat(Repeat.All))
+  try Test.eq([Model.after(last), Model.after(all), Model.before(all)], [none, some(0), some(1)])
+  try Test.eq(Model.update(all, heard(9.0, true)).orders, [Order.Start("/0", 0.0)])
+  one = Model.update(last, Msg.Repeat(Repeat.One))
+  try Test.eq(Model.update(one, heard(9.0, true)).orders, [Order.Start("/2", 0.0)])
+
+  shuffled = Model.update(all, Msg.Shuffle(true))
+  order = to_the_end(shuffled)
+  try Test.eq(order.size, 4)
+  try Test.eq([order.take(3).sort, order.drop(3)], [["/0", "/1", "/2"], ["/2"]])
+
+  # When all the files are gone it ends.
+  gone = Msg.Heard(error("nothing there", kind: "audio.not_found"))
+  lost = Model.update(all, heard(9.0, true))
+  for _ in 0...3
+    lost = Model.update(done(lost), gone)
+  end
+
+  Test.eq([lost.playing, lost.tracks.all? { |track| track.missing }], [false, true])
+end
+
+def test_the_picture_asks_for_frames_only_while_it_moves() -> Result[Void]
+  playing = done(Model.update(player(1), Msg.Pick(0)))
+  try Test.eq(Model.moving?(playing), false)
+  bars = Model.update(playing, Msg.Look(Look.Bars))
+  try Test.eq([Model.moving?(bars), Model.moving?(Model.update(player(1), Msg.Look(Look.Bars)))], [true, false])
+  silent = bars
+  for _ in 0...40
+    silent = Model.update(silent, Msg.Frame([0.0]))
+  end
+
+  try Test.eq(Model.moving?(silent), false)
+  # The sound comes back.
+  loud = Msg.Heard(ok(Status(length: 9.0, position: 3.0, ended: false, bands: [0.5])))
+  Test.eq(Model.moving?(Model.update(silent, loud)), true)
+end
+
 def test_an_empty_folder_plays_nothing() -> Result[Void] = Test.eq(Model.update(player(0), Msg.Toggle), player(0))
 
 private
 
 def player(tracks: Int) -> Player
-  Player(tracks: (0...tracks).to_a.map { |n| Track(name: "#{n}", path: "/#{n}", id: n) })
+  Player(tracks: (0...tracks).to_a.map { |n| Track(name: "#{n}", path: "/#{n}", id: n) }, last_id: tracks)
+end
+
+# The files that play one after another until there is silence, or the first one comes again.
+def to_the_end(player: Player) -> List[String]
+  paths = [player.tracks[player.current].path]
+  while player.playing and paths.drop(1).all? { |path| path != paths[0] }
+    player = done(Model.update(player, heard(9.0, true)))
+    if player.playing
+      paths = paths.push(player.tracks[player.current].path)
+    end
+  end
+
+  paths
 end
 
 def done(player: Player) -> Player = player.with(orders: [])

@@ -8,4 +8,4 @@
 - Canvases: `Ui.canvas` of `ui`, with its rectangles, circles, lines and polygons. A frame of `Sub.Frames` does not draw the tree again.
 - A column of buttons inside a `Scroll` is a flat list, which draws only the rows that show. A row may have texts and icon buttons after its button.
 - A `Scroll` inside a `Box` stays inside it.
-- `examples/player`, a very small music player, with an animation and its tracks at the right. It opens and takes dropped files, folders with the folders in them, and `.m3u8` lists, saves its list, and plays with the package `audio`.
+- `examples/player`, a very small music player, with an animation and its tracks at the right. It opens and takes dropped files, folders with the folders in them, and `.m3u8` lists, saves its list, and plays with the package `audio`. Its options have three pictures that follow the sound, repeat and shuffle.

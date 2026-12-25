@@ -5,6 +5,9 @@ import Ui from "pkg/ui/ui"
 import {Node} from "pkg/ui/ui"
 import Disk from "disk"
 import Model from "model"
+import {Look} from "picture"
+import Picture from "picture"
+import {Repeat} from "turns"
 import {Msg, Player, Track} from "model"
 import Playback from "playback"
 import Playlist from "playlist"
@@ -27,6 +30,7 @@ end
 private
 
 TICK_MS = 500
+FRAME_MS = 33
 
 # The rows are kept, and not made again for each second of a track: `ui` holds the last 64 trees, and a list is long.
 struct Shown
@@ -35,9 +39,9 @@ struct Shown
 end
 
 def run(args: List[String]) -> Result[Shown]
-  start = Player()
+  start = Player(seed: Random.seed())
   if not args.empty?
-    start = try opened(args[0])
+    start = (try opened(args[0])).with(seed: start.seed)
   end
 
   window = try Gpui.open("Player", width: 960, height: 640)
@@ -51,7 +55,8 @@ def run(args: List[String]) -> Result[Shown]
       update: ->(shown: Shown, msg: Msg) { updated(art, shown, update(window, sound, shown.player, msg)) },
       view: ->(shown: Shown) { view(art, shown) },
       cmds: [Ui.Cmd.Run(-> { Msg.Volume(start.volume) })],
-      subscriptions: some(->(shown: Shown) { subscriptions(shown.player) }),
+      paint: some(->(shown: Shown, _key: String) { Picture.shapes(shown.player.look, Model.scene(shown.player)) }),
+      subscriptions: some(->(shown: Shown) { subscriptions(sound, shown.player) }),
     ),
   )
 
@@ -74,11 +79,24 @@ def opened(path: String) -> Result[Player]
   ok(Model.opened(Player(), found, Playlist.music?(full)))
 end
 
-def subscriptions(player: Player) -> List[Ui.Sub[Msg, Gpui.Event]]
+def subscriptions(sound: Playback.Player, player: Player) -> List[Ui.Sub[Msg, Gpui.Event]]
   events = [Ui.Sub.Events(->(event: Gpui.Event) { of_window(event) })]
-  return events.push(Ui.Sub.Tick(TICK_MS, Msg.Tick)) if player.playing
+  if player.playing
+    events = events.push(Ui.Sub.Tick(TICK_MS, Msg.Tick))
+  end
+
+  if Model.moving?(player)
+    events = events.push(Ui.Sub.Frames(FRAME_MS, -> { Msg.Frame(bands(sound)) }))
+  end
 
   events
+end
+
+def bands(sound: Playback.Player) -> List[Float]
+  case Playback.perform(sound, [])
+    ok(status) -> status.bands
+    error(_) -> []
+  end
 end
 
 def of_window(event: Gpui.Event) -> Msg
@@ -148,10 +166,11 @@ def view(art: String, shown: Shown) -> Node[Msg]
   Node.Col([Node.Fill(Node.Row([Node.Fill(now_playing(art, shown.player)), Node.Fill(Node.Box(tracks(art, shown)))]))])
 end
 
-def picture(player: Player) -> String
-  return "ribbons.webp" if player.playing
+def picture(art: String, player: Player) -> Node[Msg]
+  return Ui.canvas("picture", "The sound that plays") if player.look != Look.Ribbons
+  return Ui.image("#{art}/ribbons.webp", "Ribbons of light") if player.playing
 
-  "still.png"
+  Ui.image("#{art}/still.png", "Ribbons of light")
 end
 
 def now_playing(art: String, player: Player) -> Node[Msg]
@@ -172,7 +191,7 @@ def now_playing(art: String, player: Player) -> Node[Msg]
   end
 
   Node.Col([
-    Node.Fill(Ui.image("#{art}/#{picture(player)}", "Ribbons of light")),
+    Node.Fill(picture(art, player)),
     Ui.text(title, Ui.Look.Title, Ui.Align.Middle),
     Ui.text(note, Ui.Look.Note, Ui.Align.Middle),
     Node.Row([
@@ -181,7 +200,7 @@ def now_playing(art: String, player: Player) -> Node[Msg]
       Ui.text(clock(player.length), Ui.Look.Note),
     ]),
     buttons(art, player),
-    volume(player),
+    volume(art, player),
   ])
 end
 
@@ -206,10 +225,11 @@ end
 
 def to(track: Optional[Int]) -> Msg = Msg.Pick(track.unwrap_or(-1))
 
-def volume(player: Player) -> Node[Msg]
+def volume(art: String, player: Player) -> Node[Msg]
   Node.Row([
     Ui.text("Volume", Ui.Look.Note),
     Ui.slider(player.volume, 0.0, 1.0, ->(share: Float) { Msg.Volume(share) }),
+    tool(art, "options", "Options", Msg.Options, true),
   ])
 end
 
@@ -242,10 +262,35 @@ def tracks(art: String, shown: Shown) -> Node[Msg]
     head = head.push(Ui.text(player.notice, Ui.Look.Note))
   end
 
+  if player.options
+    head = head.push(options(player))
+  end
+
   return Node.Col([Node.Col(head)] + how_to_start()) if player.tracks.empty?
 
   # It stays where it was scrolled to while its place in the tree and its key are the same: not in another list.
   Node.Col([Node.Col(head), Node.Scroll("tracks #{player.lists}", shown.rows)])
+end
+
+def options(player: Player) -> Node[Msg]
+  looks = [Look.Ribbons, Look.Bars, Look.Rings, Look.Wave]
+  repeats = [Repeat.Off, Repeat.All, Repeat.One]
+  Node.Col([
+    Ui.text("Picture", Ui.Look.Note),
+    Ui.choice(
+      ["3D", "Bars", "Rings", "Wave"],
+      looks.find_index { |look| look == player.look }.unwrap_or(0),
+      ->(at: Int) { Msg.Look(looks[at]) },
+    ),
+    Ui.text("Repeat", Ui.Look.Note),
+    Ui.choice(
+      ["Off", "All", "One"],
+      repeats.find_index { |repeat| repeat == player.repeat }.unwrap_or(0),
+      ->(at: Int) { Msg.Repeat(repeats[at]) },
+    ),
+    Ui.toggle("Shuffle", player.shuffle, ->(on: Bool) { Msg.Shuffle(on) }),
+    Ui.button("Close the options", Msg.Options, tone: Ui.Tone.Quiet),
+  ])
 end
 
 def how_to_start() -> List[Node[Msg]]
