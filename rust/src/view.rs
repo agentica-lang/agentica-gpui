@@ -99,7 +99,11 @@ impl Painter<'_> {
     fn widget(&self, node: &Node) -> Stateful<Div> {
         let shell = div().id(ElementId::Integer(node.place)).min_w_0();
         match node.kind {
-            Kind::Row => shell.flex().items_center().gap_3().children(self.row(node)),
+            Kind::Row => {
+                let tools = node.children.iter().all(|child| child.kind == Kind::IconButton);
+                let shell = shell.flex().items_center().children(self.row(node));
+                if tools { shell.gap_0p5() } else { shell.gap_3() }
+            }
             Kind::Col => shell.flex().flex_col().gap_3().children(self.column(node)),
             Kind::Box => {
                 let panel = shell.flex().flex_col().p_4().rounded_lg().border_1();
@@ -110,7 +114,7 @@ impl Painter<'_> {
             }
             Kind::Spacer => shell,
             Kind::Scroll => match node.children.as_slice() {
-                [list] if list.kind == Kind::Col && list.children.iter().all(|child| child.kind == Kind::Button) => {
+                [list] if list.kind == Kind::Col && list.children.iter().all(is_item) => {
                     self.list(shell, &list.children)
                 }
                 _ => {
@@ -172,7 +176,7 @@ impl Painter<'_> {
         node.children.iter().map(part).collect()
     }
 
-    /// A column of buttons alone is a list to pick from. Only the rows that show are drawn, as a tree comes with each
+    /// A column of buttons alone, or of rows that start with one, is a list to pick from. Only the rows that show are drawn, as a tree comes with each
     /// message and a list may be long.
     fn list(&self, shell: Stateful<Div>, buttons: &[Node]) -> Stateful<Div> {
         let (rows, entity, theme, version) = (buttons.to_vec(), self.entity.clone(), self.theme, self.version);
@@ -186,11 +190,30 @@ impl Painter<'_> {
 
     fn item(&self, node: &Node) -> Stateful<Div> {
         let theme = self.theme;
-        let item = div().id(ElementId::Integer(node.place)).px_3().py_1p5().rounded_md();
-        let (item, over) = match node.strong {
-            true => (item.bg(theme.accent).text_color(theme.on_accent), theme.accent_hover),
-            false => (item, theme.hover),
+        let (Kind::Row, [name, rest @ ..]) = (node.kind, node.children.as_slice()) else {
+            return self.name(node, if node.strong { theme.accent_hover } else { theme.hover });
         };
+        let (color, over, icon_over) = match name.strong {
+            true => (theme.on_accent, theme.accent, theme.accent_hover),
+            false => (theme.note, theme.hover, theme.hover),
+        };
+        let part = |part: &Node| {
+            let shell = div().id(ElementId::Integer(part.place));
+            match part.kind {
+                Kind::IconButton => self.icon(shell, part, px(24.0), color, icon_over),
+                _ => self.text(shell, part).text_color(color).flex_none(),
+            }
+        };
+        let noted = rest.iter().any(|part| part.kind == Kind::Text);
+        let label = self.name(name, over).when(noted, |label| label.text_color(color));
+        let row = div().id(ElementId::Integer(node.place)).flex().items_center().gap_1().pr_1().rounded_md();
+        let row = row.when(name.strong, |row| row.bg(theme.accent));
+        row.child(label.flex_1().min_w_0()).children(rest.iter().map(part))
+    }
+
+    fn name(&self, node: &Node, over: Rgba) -> Stateful<Div> {
+        let item = div().id(ElementId::Integer(node.place)).px_3().py_1p5().rounded_md();
+        let item = item.when(node.strong, |item| item.bg(self.theme.accent).text_color(self.theme.on_accent));
         self.presses(item.truncate().child(node.texts[0].replace(['\n', '\r'], " ")), node, over)
     }
 
@@ -273,18 +296,21 @@ impl Painter<'_> {
 
     /// Round and with no border; the strong one is the larger one.
     fn icon_button(&self, shell: Stateful<Div>, node: &Node) -> Stateful<Div> {
+        let theme = self.theme;
+        match node.strong {
+            true => self.icon(shell.bg(theme.accent), node, px(48.0), theme.on_accent, theme.accent_hover),
+            false => self.icon(shell, node, px(32.0), theme.text, theme.hover),
+        }
+    }
+
+    fn icon(&self, shell: Stateful<Div>, node: &Node, side: Pixels, color: Rgba, over: Rgba) -> Stateful<Div> {
         let label = &node.texts[1];
         let icon = match self.view.images.get(node) {
             Load::Waiting => None,
             Load::Ready(picture) if picture.svg().is_some() => picture.svg().map(|bytes| svg().data(bytes)),
             Load::Ready(_) | Load::Failed => return self.button(shell, node, label),
         };
-        let theme = self.theme;
-        let (shell, color, over, side) = match node.strong {
-            true => (shell.bg(theme.accent), theme.on_accent, theme.accent_hover, px(48.0)),
-            false => (shell, theme.text, theme.hover, px(40.0)),
-        };
-        let icon = icon.map(|icon| icon.size(side * 0.56).text_color(color));
+        let icon = icon.map(|icon| icon.size(side * 0.58).text_color(color));
         let button = shell.flex_none().size(side).rounded_full().flex().items_center().justify_center().children(icon);
         self.presses(button.role(Role::Button).aria_label(label.clone()), node, over)
     }
@@ -392,6 +418,15 @@ impl Painter<'_> {
 
     fn target(&self, node: &Node) -> Target {
         Target { version: self.version, number: node.number, place: node.place }
+    }
+}
+
+fn is_item(node: &Node) -> bool {
+    match (node.kind, node.children.as_slice()) {
+        (Kind::Row, [name, rest @ ..]) => {
+            name.kind == Kind::Button && rest.iter().all(|part| matches!(part.kind, Kind::Text | Kind::IconButton))
+        }
+        (kind, _) => kind == Kind::Button,
     }
 }
 
