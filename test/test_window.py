@@ -195,6 +195,32 @@ class PlayerTest(WindowTest):
         self.assertEqual(program.end(), (0, ""))
 
 
+class PicturesTest(WindowTest):
+    def test_a_picture_takes_its_room_and_a_missing_one_says_so(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        red, green = b"\xff\0\0", b"\0\xff\0"
+        save(red * 600 * 200, 600, pathlib.Path(folder.name, "wide.png"))
+        save(green * 40 * 20, 40, pathlib.Path(folder.name, "small.png"))
+        program = self.start("Pictures", ROOT / "test/fixtures/pictures.agc", folder.name, size=(400, 640))
+
+        def color(x, y):
+            at = 3 * (y * 400 + x)
+            return program.display.pixels(400, 640)[at:at + 3]
+
+        wait_for(lambda: color(200, 77) == red and color(200, 160) == green, "pictures")
+        program.picture("pictures")
+        # In a column: as wide as it, or as the file, in the middle.
+        self.assertEqual([color(20, 77), color(380, 77), color(182, 160), color(218, 160)], [red, red, green, green])
+        self.assertNotIn(green, [color(177, 160), color(223, 160)])
+        # In a row: its own size, at its place.
+        self.assertEqual([color(20, 193), color(52, 193)], [green, green])
+        self.assertNotEqual(color(60, 193), green)
+        program.display.click(200, 620)
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines, ["ok(1)\n"])
+
+
 class DeepTest(WindowTest):
     def test_a_tree_at_the_depth_limit_draws(self):
         program = self.start("Deep", ROOT / "test/fixtures/deep.agc", size=(400, 640))

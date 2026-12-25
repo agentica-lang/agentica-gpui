@@ -1,14 +1,17 @@
 //! Draws a tree and turns the mouse into events.
 
 use std::collections::HashMap;
+use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{
     App, Bounds, Context, CursorStyle, DispatchPhase, Div, ElementId, Entity, FontWeight, Hitbox, HitboxBehavior,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, SharedString, Stateful, Window, canvas, div, fill,
-    point, prelude::*, px, relative, size,
+    ListSizingBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, Rgba, Role, SharedString,
+    Stateful, Window, canvas, div, fill, point, prelude::*, px, relative, size, svg, uniform_list,
 };
 
+use crate::image::{Images, Load, room};
 use crate::link::{Link, Picture};
 use crate::theme::Theme;
 use crate::tree::{Align, Kind, Node};
@@ -28,6 +31,7 @@ pub struct View {
     picture: Option<Picture>,
     held: HashMap<u64, Held>,
     dragged: Option<u64>,
+    images: Images,
 }
 
 /// A widget of the tree that is on the screen, for its events.
@@ -39,8 +43,8 @@ struct Target {
 }
 
 impl View {
-    pub fn new(link: Arc<Link>) -> Self {
-        View { link, picture: None, held: HashMap::new(), dragged: None }
+    pub fn new(link: Arc<Link>, images: Images) -> Self {
+        View { link, picture: None, held: HashMap::new(), dragged: None, images }
     }
 
     pub fn show(&mut self, picture: Picture) {
@@ -74,6 +78,7 @@ impl Render for View {
             .on_mouse_up(MouseButton::Left, cx.listener(|view, _, _, _| view.dragged = None))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|view, _, _, _| view.dragged = None));
         let Some(Picture { root, version, .. }) = self.picture.clone() else { return page };
+        self.images.load(&root, window, cx);
         let painter = Painter { view: self, theme, version, entity: cx.entity() };
         let fills = root.fills || matches!(root.kind, Kind::Col | Kind::Scroll | Kind::Web);
         let widget = painter.widget(&root).min_h_0();
@@ -99,15 +104,20 @@ impl Painter<'_> {
                 panel
                     .border_color(self.theme.line)
                     .bg(self.theme.panel)
-                    .children(self.column(node).into_iter().map(|child| child.flex_auto()))
+                    .children(self.column(node).into_iter().map(|child| child.flex_auto().min_h_0()))
             }
             Kind::Spacer => shell,
-            Kind::Scroll => {
-                let inside = div().flex().flex_col().flex_none().children(self.column(node));
-                shell.flex().flex_col().overflow_y_scroll().child(inside)
-            }
+            Kind::Scroll => match node.children.as_slice() {
+                [list] if list.kind == Kind::Col && list.children.iter().all(|child| child.kind == Kind::Button) => {
+                    self.list(shell, &list.children)
+                }
+                _ => {
+                    let inside = div().flex().flex_col().flex_none().children(self.column(node));
+                    shell.flex().flex_col().overflow_y_scroll().child(inside)
+                }
+            },
             Kind::Text => self.text(shell, node),
-            Kind::Button => self.button(shell, node),
+            Kind::Button => self.button(shell, node, &node.texts[0]),
             Kind::Toggle => self.toggle(shell, node),
             Kind::Checkbox => self.checkbox(shell, node),
             Kind::Choice => self.choice(shell, node),
@@ -122,6 +132,8 @@ impl Painter<'_> {
             }
             Kind::Field => self.missing(shell, "Text fields are not supported yet"),
             Kind::Web => self.missing(shell, "Web pages are not supported yet"),
+            Kind::Image => self.image(shell, node, false),
+            Kind::IconButton => self.icon_button(shell, node),
         }
     }
 
@@ -137,6 +149,10 @@ impl Painter<'_> {
             match child.kind {
                 _ if child.fills => widget.flex_1(),
                 Kind::Slider | Kind::Progress | Kind::Field | Kind::Web => widget.flex_1(),
+                Kind::Image => match self.view.images.get(child) {
+                    Load::Ready(picture) => widget.w(picture.size().width),
+                    _ => widget,
+                },
                 _ if at < last => widget.flex_none(),
                 _ => widget,
             }
@@ -147,11 +163,57 @@ impl Painter<'_> {
     /// Each one with the whole width.
     fn column(&self, node: &Node) -> Vec<Stateful<Div>> {
         let part = |child: &Node| match child.kind {
+            Kind::Image if child.fills => {
+                let shell = div().id(ElementId::Integer(child.place)).min_w_0();
+                self.image(shell, child, true).flex_1().min_h_0()
+            }
             _ if child.fills => self.widget(child).flex_1().min_h_0(),
             Kind::Web => self.widget(child).flex_1().min_h_0(),
             _ => self.widget(child).flex_none(),
         };
         node.children.iter().map(part).collect()
+    }
+
+    /// A column of buttons alone is a list to pick from. Only the rows that show are drawn, as a tree comes with each
+    /// message and a list may be long.
+    fn list(&self, shell: Stateful<Div>, buttons: &[Node]) -> Stateful<Div> {
+        let (rows, entity, theme, version) = (buttons.to_vec(), self.entity.clone(), self.theme, self.version);
+        let draw = move |range: Range<usize>, _: &mut Window, cx: &mut App| -> Vec<_> {
+            let painter = Painter { view: entity.read(cx), theme, version, entity: entity.clone() };
+            rows[range].iter().map(|row| painter.item(row).w_full()).collect()
+        };
+        let list = uniform_list("rows", buttons.len(), draw).with_sizing_behavior(ListSizingBehavior::Infer);
+        shell.flex().flex_col().child(list.flex_auto().min_h_0())
+    }
+
+    fn item(&self, node: &Node) -> Stateful<Div> {
+        let theme = self.theme;
+        let item = div().id(ElementId::Integer(node.place)).px_3().py_1p5().rounded_md();
+        let (item, over) = match node.strong {
+            true => (item.bg(theme.accent).text_color(theme.on_accent), theme.accent_hover),
+            false => (item, theme.hover),
+        };
+        self.presses(item.truncate().child(node.texts[0].clone()), node, over)
+    }
+
+    /// With `bounded` its height is the one of its room; if not, it follows from its width.
+    fn image(&self, shell: Stateful<Div>, node: &Node, bounded: bool) -> Stateful<Div> {
+        match self.view.images.get(node) {
+            Load::Waiting => shell,
+            Load::Failed => {
+                let name = Path::new(node.texts[0].as_ref()).file_name().unwrap_or_default().to_string_lossy();
+                self.missing(shell, format!("This picture cannot be shown: {name}"))
+            }
+            Load::Ready(picture) => {
+                let size = picture.size();
+                let room = room(picture, self.view.images.clone());
+                if bounded {
+                    return shell.child(room);
+                }
+                let frame = div().w_full().max_w(size.width).aspect_ratio(size.width / size.height);
+                shell.flex().justify_center().child(frame.child(room))
+            }
+        }
     }
 
     fn text(&self, shell: Stateful<Div>, node: &Node) -> Stateful<Div> {
@@ -168,11 +230,11 @@ impl Painter<'_> {
         shell.truncate().child(node.texts[0].clone())
     }
 
-    fn missing(&self, shell: Stateful<Div>, text: &'static str) -> Stateful<Div> {
-        shell.truncate().text_xs().text_color(self.theme.note).child(text)
+    fn missing(&self, shell: Stateful<Div>, text: impl Into<SharedString>) -> Stateful<Div> {
+        shell.truncate().text_xs().text_color(self.theme.note).child(text.into())
     }
 
-    fn button(&self, shell: Stateful<Div>, node: &Node) -> Stateful<Div> {
+    fn button(&self, shell: Stateful<Div>, node: &Node, label: &SharedString) -> Stateful<Div> {
         let theme = self.theme;
         let (back, over, text, line) = match node.strong {
             true => (theme.accent, theme.accent_hover, theme.on_accent, theme.accent),
@@ -182,16 +244,37 @@ impl Painter<'_> {
             .flex()
             .flex_col()
             .justify_center()
-            .px_3()
+            .px_2()
             .py_1()
             .rounded_md()
             .border_1()
             .border_color(line)
             .bg(back)
             .text_color(text);
-        let label = div().truncate().text_center().child(node.texts[0].clone());
+        let label = div().truncate().text_center().child(label.clone());
+        self.presses(button.child(label), node, over)
+    }
+
+    /// Round and with no border; the strong one is the larger one.
+    fn icon_button(&self, shell: Stateful<Div>, node: &Node) -> Stateful<Div> {
+        let (file, label) = (&node.texts[0], &node.texts[1]);
+        // The pictures say if the file can be read, and an SVG is painted here in one color.
+        if matches!(self.view.images.get(node), Load::Failed) || !file.ends_with(".svg") {
+            return self.button(shell, node, label);
+        }
+        let theme = self.theme;
+        let (shell, color, over, side) = match node.strong {
+            true => (shell.bg(theme.accent), theme.on_accent, theme.accent_hover, px(48.0)),
+            false => (shell, theme.text, theme.hover, px(40.0)),
+        };
+        let icon = svg().external_path(file.clone()).size(side * 0.56).text_color(color);
+        let button = shell.flex_none().size(side).rounded_full().flex().items_center().justify_center().child(icon);
+        self.presses(button.role(Role::Button).aria_label(label.clone()), node, over)
+    }
+
+    fn presses(&self, button: Stateful<Div>, node: &Node, over: Rgba) -> Stateful<Div> {
         let (view, target) = (self.entity.clone(), self.target(node));
-        usable(button.child(label), node, move |button| {
+        usable(button, node, move |button| {
             button.hover(move |style| style.bg(over)).on_click(move |_, _, cx| {
                 view.read(cx).link.press(target.version, target.number);
             })
