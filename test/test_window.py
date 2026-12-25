@@ -356,8 +356,9 @@ class FilesTest(WindowTest):
                "https://example.com/a.mp3"]
         program.display.drop(program.window, 200, 300, odd)
         self.says(program, r'dropped 3 ["/music/01 Canción #1.mp3", "/music", "/50%\n.mp3"]')
-        # Neither a source that does not answer nor one with no files gives an event, or the files of before.
+        # A source that refuses, one that says nothing and one with no files give no event, nor the files of before.
         program.display.drop(program.window, 200, 300, None)
+        program.display.drop(program.window, 200, 300, None, answers=False)
         program.display.drop(program.window, 200, 300, ["https://example.com/a.mp3"])
         # More than the 4 KB that GPUI reads.
         many = [f"/music/{'long ' * 20}{n}.mp3" for n in range(1000)]

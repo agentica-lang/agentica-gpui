@@ -102,9 +102,9 @@ class Display:
         wait_for(lambda: x11.XCheckTypedEvent(self.x, kind, byref(found)), what)
         return found
 
-    def drop(self, window, x, y, uris):
-        """Drags the list of files from a window of this program to that place and lets it go (XDND 5). With None it does not
-        answer when the window asks for the list."""
+    def drop(self, window, x, y, uris, answers=True):
+        """Drags the list of files from a window of this program to that place and lets it go (XDND 5). With None it refuses
+        to give them, and without `answers` it says nothing when the window asks."""
         source = x11.XCreateSimpleWindow(self.x, self.root, 2000, 0, 1, 1, 0, 0, 0)
         selection, kind = self.atom(b"XdndSelection"), self.atom(b"text/uri-list")
         x11.XSetSelectionOwner(self.x, selection, source, 0)
@@ -115,8 +115,9 @@ class Display:
         if uris is not None:
             data = "".join(f"{uri}\r\n" for uri in uris).encode()
             x11.XChangeProperty(self.x, asked.requestor, asked.property, kind, 8, 0, data, len(data))
+        if answers:
             notify = SelectionNotify(type=31, requestor=asked.requestor, selection=selection, target=asked.target,
-                                     property=asked.property)
+                                     property=asked.property if uris is not None else 0)
             x11.XSendEvent(self.x, asked.requestor, 0, 0, byref(notify))
         self.message(window, b"XdndDrop", source)
         end = self.event(33, ClientMessage(), "answer to the drag")

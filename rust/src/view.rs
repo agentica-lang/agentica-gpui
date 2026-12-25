@@ -6,9 +6,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, Context, CursorStyle, DispatchPhase, Div, ElementId, Entity, ExternalPaths, FontWeight, Hitbox, HitboxBehavior,
-    ListSizingBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, Rgba, Role, SharedString,
-    Stateful, Window, canvas, div, fill, point, prelude::*, px, relative, size, svg, uniform_list,
+    App, Bounds, Context, CursorStyle, DispatchPhase, Div, ElementId, Entity, ExternalPaths, FontWeight, Hitbox,
+    HitboxBehavior, ListSizingBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, Rgba, Role,
+    SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, relative, size, svg, uniform_list,
 };
 
 use crate::files::dropped;

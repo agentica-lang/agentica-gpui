@@ -53,9 +53,25 @@ agentica examples/counter.agc
 
 After three presses, closing the window prints `ok(3)`.
 
-`Gpui.open(title, width = 480, height = 640)` opens the window and gives the `Ui.Screen` for `Ui.run`. The window closes when the task that opened it ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
+`Gpui.open(title, width = 480, height = 640)` opens the window and gives a `Gpui.Window`, whose `screen` is for `Ui.run`. The window closes when the task that opened it ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
 
 A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row; with any other widget in the column they are common buttons, and the list goes back to its top when it changes from one to the other. A strong icon button is larger than a quiet one.
+
+Files and folders dropped on the window come as `Gpui.Event.Dropped(paths)`, with their full paths, to an app that asks for them:
+
+```agentica
+subscriptions: some(->(_model: Model) { [Ui.Sub.Events(->(event: Gpui.Event) { Msg.Platform(event) })] })
+```
+
+The dialogs of the system wait for the user, so call them in a `Ui.Cmd.Run`. They need xdg-desktop-portal, and without it they give an error:
+
+| Function | Gives |
+|---|---|
+| `Gpui.choose_files(window)` | the paths, none of them when the user cancels |
+| `Gpui.choose_folder(window)` | the path, or `none` |
+| `Gpui.choose_save(window, folder, name)` | the path, or `none`; it starts in `folder` with that name, and writes nothing |
+
+A path that is not UTF-8 is an error of a dialog and is left out of a drop. On X11 a very large drop, of some thousands of files, may not come: drop their folder.
 
 It shows PNG, JPEG, WebP, GIF and SVG files, and an animated WebP or GIF moves. A file is read once while it stays in the tree. All the pictures of an animation are in memory at once, 4 bytes a pixel. The orientation that the EXIF data of a WebP gives is not applied. These are not shown:
 
@@ -108,6 +124,7 @@ Then `import Gpui from "pkg/gpui/gpui"`.
 
 ## Missing
 
+- A drop on X11 from a program that is slower to give the list of files than the user is to let go: with GPUI 0.3.0 the files come at the next click, and the drop after it is lost.
 - Text fields and web pages: the window shows a line that says so.
 - macOS and Windows.
 - The keyboard: only the mouse uses the widgets.

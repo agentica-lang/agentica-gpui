@@ -66,7 +66,12 @@ pub fn check(question: &Question) -> Result<(), String> {
 
 /// Opens the dialog, and answers when the user is done with it.
 pub fn ask(question: &Question, dialog: Arc<Dialog>, cx: &mut App) {
-    let choose = |directories| PathPromptOptions { files: !directories, directories, multiple: !directories, prompt: None };
+    let choose = |directories: bool| PathPromptOptions {
+        files: !directories,
+        directories,
+        multiple: !directories,
+        prompt: None,
+    };
     let (many, one) = match question {
         Question::Files => (Some(cx.prompt_for_paths(choose(false))), None),
         Question::Folder => (Some(cx.prompt_for_paths(choose(true))), None),
@@ -80,7 +85,9 @@ pub fn ask(question: &Question, dialog: Arc<Dialog>, cx: &mut App) {
         };
         dialog.give(match chosen {
             Ok(Ok(paths)) => paths.into_iter().map(text).collect(),
-            Ok(Err(error)) => Err(format!("the system shows no file dialog, which needs xdg-desktop-portal: {error:#}")),
+            Ok(Err(error)) => {
+                Err(format!("the system shows no file dialog, which needs xdg-desktop-portal: {error:#}"))
+            }
             Err(_) => Err("the window is closed".to_string()),
         });
     })
@@ -103,7 +110,8 @@ fn whole_list(window: &Window) -> Option<Vec<PathBuf>> {
     let RawWindowHandle::Xcb(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
     let (x11, _) = x11rb::connect(None).ok()?;
     let atom = x11.intern_atom(true, b"XDND_DATA").ok()?.reply().ok()?.atom;
-    let list = x11.get_property(false, handle.window.get(), atom, AtomEnum::ANY, 0, LARGEST_LIST).ok()?.reply().ok()?;
+    let list =
+        x11.get_property(false, handle.window.get(), atom, AtomEnum::ANY, 0, LARGEST_LIST).ok()?.reply().ok()?;
     x11.delete_property(handle.window.get(), atom).ok()?.check().ok()?;
     if list.bytes_after > 0 {
         return Some(Vec::new());
