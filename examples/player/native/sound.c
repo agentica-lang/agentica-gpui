@@ -13,7 +13,7 @@ struct sound_Player_state {
   ma_context context;
   ma_engine engine;
   ma_sound track;
-  bool has_context, has_engine, has_track;
+  bool has_context, has_engine, has_track, playing;
 };
 
 static void drop_track(struct sound_Player_state *player) {
@@ -62,17 +62,21 @@ an_term sound_start(an_env *env, struct sound_Player_state *player, ng_str path)
   free(file);
   if (result != MA_SUCCESS) return failed(env, result);
   player->has_track = true;
+  player->playing = true;
   result = ma_sound_start(&player->track);
   return result == MA_SUCCESS ? sound_result_Void_ok(env, an_void(env)) : failed(env, result);
 }
 
 an_term sound_play(an_env *env, struct sound_Player_state *player, bool on) {
+  player->playing = on;
   if (player->has_track && on) ma_sound_start(&player->track);
   if (player->has_track && !on) ma_sound_stop(&player->track);
   return an_void(env);
 }
 
 an_term sound_seek(an_env *env, struct sound_Player_state *player, double second) {
+  /* A track that came to its end stops, and a seek alone would not start it again. */
+  if (player->has_track && player->playing) ma_sound_start(&player->track);
   if (player->has_track) ma_sound_seek_to_second(&player->track, (float)second);
   return an_void(env);
 }

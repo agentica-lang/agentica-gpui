@@ -28,9 +28,9 @@ TICK_MS = 500
 
 def run(folder: String) -> Result[Player]
   tracks = Model.tracks(folder, try Dir.list(folder))
+  screen = try Gpui.open("Player")
   # For a machine with no sound, such as the one of a test.
   sound = try Sound.open(System.env("PLAYER_SILENT").ok?)
-  screen = try Gpui.open("Player")
   start = Player(tracks: tracks)
   Ui.run(
     screen,
