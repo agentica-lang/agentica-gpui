@@ -1,2 +1,104 @@
 # agentica-gpui
-Desktop windows for Agentica apps: the ui widgets drawn with GPUI
+
+Native windows for [Agentica](https://github.com/agentica-lang/agentica) apps, on Linux. An app is written with [`ui`](https://www.agentica-lang.com/packages/ui/) (a model, an `update` and a `view`), and this package shows it in a window drawn with [GPUI](https://github.com/zed-industries/gpui).
+
+![The music player of examples/player, light and dark](docs/player.png)
+
+## Example
+
+`examples/counter.agc`:
+
+```ruby
+import Gpui from "../src/gpui"
+import Ui from "pkg/ui/ui"
+import {Node} from "pkg/ui/ui"
+
+enum Msg
+  Add
+  Clear
+end
+
+def update(count: Int, msg: Msg) -> Ui.Step[Int, Msg]
+  case msg
+    Msg.Add -> Ui.Step(model: count + 1)
+    Msg.Clear -> Ui.Step(model: 0)
+  end
+end
+
+def view(count: Int) -> Node[Msg]
+  Node.Box(
+    Node.Col([
+      Ui.text("#{count} taps", Ui.Look.Title),
+      Node.Row([
+        Ui.button("Add one", Msg.Add),
+        Ui.button("Clear", Msg.Clear, tone: Ui.Tone.Quiet, enabled: count > 0),
+      ]),
+    ]),
+  )
+end
+
+def main() -> Void
+  app: Ui.App[Int, Msg, Int] = Ui.App(model: 0, update: &update, view: &view)
+  case Gpui.open("Counter", width: 320, height: 160)
+    ok(screen) -> puts(Ui.run(screen, app))
+    error(e) -> IO.warn(e.message)
+  end
+end
+```
+
+```sh
+make build
+agentica examples/counter.agc
+```
+
+After three presses, closing the window prints `ok(3)`.
+
+`Gpui.open(title, width = 480, height = 640)` opens the window and gives the `Ui.Screen` for `Ui.run`. The window closes when the program ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
+
+It follows the light or dark theme of the system.
+
+## The player
+
+`examples/player` plays the MP3, FLAC and WAV files of a folder, with [miniaudio](https://miniaud.io):
+
+```sh
+make build
+cd examples/player
+agentica player.agc ~/Music
+```
+
+## Build
+
+Needs Agentica 0.49.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`), a C compiler, `curl` and, on Debian or Ubuntu:
+
+```sh
+sudo apt install pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
+```
+
+`make build` puts the native library, about 29 MB, in `native/`. The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL.
+
+`make test` runs all the tests. The ones with windows use a virtual display and need `xvfb`, `libxtst6` and `mesa-vulkan-drivers`.
+
+## Use it in an app
+
+The package is not published yet: its native file is larger than the 1 MiB that a fetched package may carry. Clone this repository beside the app, run `make build` in it, and name it by its path:
+
+```toml
+[dependencies]
+gpui = { path = "../agentica-gpui" }
+ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.1.0", subdir = "ui" }
+```
+
+Then `import Gpui from "pkg/gpui/gpui"`.
+
+## Missing
+
+- Text fields and web pages: the window shows a line that says so.
+- macOS and Windows.
+- The keyboard: only the mouse uses the widgets.
+- A scroll bar: a list scrolls with the wheel or the touchpad.
+- Built files to download, so that an app needs no Rust.
+
+## License
+
+Apache-2.0. [THIRD_PARTY.md](THIRD_PARTY.md) lists the code of others.

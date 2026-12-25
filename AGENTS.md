@@ -1,0 +1,35 @@
+# agentica-gpui
+
+A native window for the apps of [`ui`](https://www.agentica-lang.com/packages/ui/), drawn with GPUI. Linux only for now.
+
+## Map
+
+```text
+src/gpui.agc             the whole API: `open`, and the `extern module` block of the bridge
+rust/src/thread.rs       the only place that enters GPUI's loop: it opens the window and ends the thread
+rust/src/link.rs         what the tasks and the window share: the last tree, the events, the descriptor to wait on
+rust/src/tree.rs         the lines of `pkg/ui/wire` to a tree; `place` names a widget from one tree to the next
+rust/src/view.rs         draws a tree, turns the mouse into events and keeps the values not answered yet
+rust/src/theme.rs        the colors, light and dark
+rust/src/gpui_window_native.rs   made by native-gen from src/gpui.agc
+examples/counter.agc     the example of the README
+examples/player/         the music player: model.agc is pure, sound.agc and native/ are its sound (miniaudio)
+test/test_window.py      real windows on a virtual display; test/display.py is its mouse and camera
+```
+
+## Commands
+
+- `make build` builds the native library into `native/` (needs Rust; `rust-toolchain.toml` has the version).
+- `make check` (format, generated files, types, clippy), `make unit`, `make window`, and `make test` for all.
+- After a change of an `extern module` block, `make build`, and for the player
+  `agentica deps/native-gen/cli.agc examples/player/sound.agc --output examples/player/native/sound_native.h`.
+
+## Rules
+
+- Start a program with a window through `test/hidden.sh` only: no desktop, no GPU, no speakers.
+- The contract is the page [Screens](https://www.agentica-lang.com/packages/ui/screen/) of `ui`: kinds, flags,
+  versions, `serial` and `heard`. A change of it goes to `ui` first.
+- No app logic in Rust. `unsafe` stays in `agentica-native`.
+- macOS will need GPUI's loop on the main thread of the process: only `thread.rs` may know where the loop runs.
+- GPUI breaks its API between releases: its version is exact.
+- A change that a user sees adds a line under `## [Unreleased]` of `CHANGELOG.md`.
