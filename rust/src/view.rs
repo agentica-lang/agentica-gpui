@@ -362,7 +362,7 @@ impl Painter<'_> {
         let theme = self.theme;
         let picked = self.view.value(node);
         let option = |(index, text): (i64, &SharedString)| {
-            let option = div().id(ElementId::Integer(index as u64)).min_w_0().flex_auto().px_3().py_1().rounded_md();
+            let option = div().id(ElementId::Integer(index as u64)).min_w_0().flex_auto().px_1p5().py_1().rounded_md();
             let label = div().truncate().text_center().child(text.clone());
             let option = option.flex().flex_col().justify_center().child(label);
             let option = match index == picked {
