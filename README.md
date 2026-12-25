@@ -60,7 +60,7 @@ A column with nothing but buttons inside a `Scroll` is drawn as a flat list to p
 It shows PNG, JPEG, WebP, GIF and SVG files, and an animated WebP or GIF moves. A file is read once while it stays in the tree. All the pictures of an animation are in memory at once, 4 bytes a pixel. The orientation that the EXIF data of a WebP gives is not applied. These are not shown:
 
 - One that needs more than 256 MB, has a side over 8,192 pixels, or has more than 2,000 pictures. While it is read it may take some times more.
-- An SVG that is compressed, larger than 1 MB, or that has anything but plain shapes: an image, `use`, text, a filter, a pattern, a marker, a mask, a clip path, an `<!ENTITY`, or elements over 100 deep. It is drawn at twice its size, so its sides have half the limit, and one with very many large shapes is refused too. An icon is an SVG of 64 KB at most.
+- An SVG that is compressed, larger than 1 MB, or that has anything but plain shapes: an image, `use`, text, a filter, a pattern, a marker, a mask, a clip path, an `<!ENTITY`, or elements over 100 deep. It is drawn at twice its size, so its sides have half the limit, and one with very many shapes for its size, or with see-through parts on a very large sheet, is refused too. An icon is an SVG of 64 KB at most.
 
 It follows the light or dark theme of the system. A tree may be 200 nested widgets deep; a deeper one is an error.
 
