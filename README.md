@@ -2,7 +2,7 @@
 
 Native windows for [Agentica](https://github.com/agentica-lang/agentica) apps, on Linux. An app is written with [`ui`](https://www.agentica-lang.com/packages/ui/) (a model, an `update` and a `view`), and this package shows it in a window drawn with [GPUI](https://github.com/zed-industries/gpui).
 
-![The music player of examples/player, light and dark](docs/player.png)
+![The music player of examples/player, dark](docs/player.png)
 
 ## Example
 
@@ -55,16 +55,31 @@ After three presses, closing the window prints `ok(3)`.
 
 `Gpui.open(title, width = 480, height = 640)` opens the window and gives the `Ui.Screen` for `Ui.run`. The window closes when the task that opened it ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
 
+A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row; with any other widget in the column they are common buttons, and the list goes back to its top when it changes from one to the other. A strong icon button is larger than a quiet one.
+
+It shows PNG, JPEG, WebP, GIF and SVG files, and an animated WebP or GIF moves. A file is read once while it stays in the tree. All the pictures of an animation are in memory at once, 4 bytes a pixel. The orientation that the EXIF data of a WebP gives is not applied. These are not shown:
+
+- One that needs more than 256 MB, has a side over 8,192 pixels, or has more than 2,000 pictures. While it is read it may take some times more.
+- An SVG that is compressed, larger than 1 MB, or that has anything but plain shapes: an image, `use`, text, a filter, a pattern, a marker, a mask, a clip path, an `<!ENTITY`, or elements over 100 deep. It is drawn at twice its size, so its sides have half the limit, and one with very many shapes for its size, or with see-through parts on a very large sheet, is refused too. An icon is an SVG of 64 KB at most.
+
 It follows the light or dark theme of the system. A tree may be 200 nested widgets deep; a deeper one is an error.
 
 ## The player
 
-`examples/player` plays the MP3, FLAC and WAV files of a folder, with [miniaudio](https://miniaud.io):
+`examples/player` plays the MP3, FLAC and WAV files of a folder, or one file and then the ones after it, with [miniaudio](https://miniaud.io):
 
 ```sh
 make build
 cd examples/player
 agentica player.agc ~/Music
+```
+
+`examples/player/art/ribbons.py` makes its animation with Blender 4.3, on the CPU in some 12 minutes:
+
+```sh
+cd examples/player/art
+blender -b --factory-startup -P ribbons.py -- /tmp/ribbons
+ffmpeg -framerate 24 -i /tmp/ribbons/%03d.png -c:v libwebp_anim -quality 82 -compression_level 6 -loop 0 ribbons.webp
 ```
 
 ## Build
@@ -86,7 +101,7 @@ The package is not published yet: its native file is larger than the 1 MiB that 
 ```toml
 [dependencies]
 gpui = { path = "../agentica-gpui" }
-ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.1.0", subdir = "ui" }
+ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.2.0", subdir = "ui" }
 ```
 
 Then `import Gpui from "pkg/gpui/gpui"`.

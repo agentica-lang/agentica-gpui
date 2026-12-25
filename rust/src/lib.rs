@@ -2,7 +2,9 @@
 
 #[rustfmt::skip]
 mod gpui_window_native;
+mod image;
 mod link;
+mod svg;
 mod theme;
 mod thread;
 mod tree;

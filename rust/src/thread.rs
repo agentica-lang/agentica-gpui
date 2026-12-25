@@ -11,8 +11,8 @@ use gpui::{
     WindowingModes, px, size,
 };
 
+use crate::image::Stage;
 use crate::link::{Link, Order};
-use crate::view::View;
 
 const LARGEST: i64 = 16_384;
 const STACK: usize = 16 << 20;
@@ -87,7 +87,7 @@ fn run(title: String, width: f32, height: f32, link: Arc<Link>, opened: Sender<R
         let shown = link.clone();
         let window = cx.open_window(options, move |window, cx| {
             window.observe_window_appearance(|window, _| window.refresh()).detach();
-            cx.new(|_| View::new(shown))
+            cx.new(|cx| Stage::new(shown, cx))
         });
         cx.spawn(async move |cx| {
             let window = match window.await {
@@ -100,10 +100,7 @@ fn run(title: String, width: f32, height: f32, link: Arc<Link>, opened: Sender<R
             };
             let _ = opened.send(Ok(()));
             while let Order::Show(picture) = link.order().await {
-                let shown = window.update(cx, |view, _, cx| {
-                    view.show(picture);
-                    cx.notify();
-                });
+                let shown = window.update(cx, |stage, _, cx| stage.show(picture, cx));
                 if shown.is_err() {
                     break;
                 }

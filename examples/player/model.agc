@@ -34,6 +34,15 @@ end
 ## The files of `names` that are audio, in the same order.
 def tracks(folder: String, names: List[String]) -> List[Track] = names.flat_map { |name| track(folder, name).to_a }
 
+## A player that starts with the file of that name.
+def starting(tracks: List[Track], file: String) -> Result[Player]
+  for index in 0...tracks.size
+    return ok(picked(Player(tracks: tracks), index)) if tracks[index].path.end_with?("/#{file}")
+  end
+
+  error("#{file} is not an MP3, FLAC or WAV file")
+end
+
 def update(player: Player, msg: Msg) -> Player
   case msg
     Msg.Pick(index) -> picked(player, index)

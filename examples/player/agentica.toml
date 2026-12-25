@@ -6,7 +6,7 @@ blank_line_after_end = true
 
 [dependencies]
 gpui = { path = "../.." }
-ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.1.0", subdir = "ui" }
+ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.2.0", subdir = "ui" }
 
 [native.sound]
 build = { sources = ["native/sound.c"], libs = ["m"] }

@@ -30,9 +30,11 @@ pub enum Kind {
     Progress,
     Field,
     Web,
+    Image,
+    IconButton,
 }
 
-const KINDS: [Kind; 14] = [
+const KINDS: [Kind; 16] = [
     Kind::Row,
     Kind::Col,
     Kind::Box,
@@ -47,13 +49,15 @@ const KINDS: [Kind; 14] = [
     Kind::Progress,
     Kind::Field,
     Kind::Web,
+    Kind::Image,
+    Kind::IconButton,
 ];
 
 impl Kind {
     fn texts(self) -> usize {
         match self {
             Kind::Scroll | Kind::Text | Kind::Button | Kind::Toggle | Kind::Checkbox => 1,
-            Kind::Web => 2,
+            Kind::Web | Kind::Image | Kind::IconButton => 2,
             Kind::Field => 3,
             Kind::Row | Kind::Col | Kind::Box | Kind::Spacer | Kind::Choice | Kind::Slider | Kind::Progress => 0,
         }
@@ -69,7 +73,7 @@ pub enum Align {
 
 /// A widget. `number` is the place of its line, which its events carry. `place` names it from one tree to the next: the
 /// same kind in the same place of the tree, and the same key for a scroll.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub kind: Kind,
     pub number: i64,
@@ -171,7 +175,7 @@ mod tests {
         assert!(tree(vec![]).is_err());
         assert!(tree(vec![line(1, 2, &[]), line(3, 0, &[])]).is_err());
         assert!(tree(vec![line(3, 0, &[]), line(3, 0, &[])]).is_err());
-        assert!(tree(vec![line(14, 0, &[])]).is_err());
+        assert!(tree(vec![line(16, 0, &[])]).is_err());
         assert!(tree(vec![line(-1, 0, &[])]).is_err());
         assert!(tree(vec![line(6, 0, &[])]).is_err());
 

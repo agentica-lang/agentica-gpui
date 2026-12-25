@@ -5,7 +5,7 @@ agentica = "0.49.0"
 blank_line_after_end = true
 
 [dependencies]
-ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.1.0", subdir = "ui" }
+ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.2.0", subdir = "ui" }
 native-gen = { git = "https://github.com/agentica-lang/packages", tag = "native-gen-0.6.0", subdir = "native-gen", group = "test" }
 
 [native.gpui_window]
