@@ -101,7 +101,13 @@ def serve(device: Device, requests: Channel[Request]) -> Result[Void]
         outcome: Result[Void] = ok()
         for order in request.orders
           case done(device, sound, order)
-            ok(after) -> sound = after
+            ok(after) ->
+              sound = after
+              # The problem of the file before is over.
+              if start?(order)
+                outcome = ok()
+              end
+
             error(e) ->
               sound = stopped(sound)
               outcome = error(e)
@@ -118,6 +124,13 @@ def serve(device: Device, requests: Channel[Request]) -> Result[Void]
   end
 
   ok()
+end
+
+def start?(order: Order) -> Bool
+  case order
+    Order.Start(_, _) -> true
+    _ -> false
+  end
 end
 
 def done(device: Device, sound: Sound, order: Order) -> Result[Sound]
