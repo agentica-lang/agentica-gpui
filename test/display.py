@@ -24,7 +24,7 @@ xtst = ctypes.CDLL("libXtst.so.6")
 x11.XOpenDisplay.restype = x11.XGetImage.restype = c_void_p
 x11.XDefaultRootWindow.restype = x11.XInternAtom.restype = c_ulong
 x11.XInternAtom.argtypes = [c_void_p, c_char_p, c_int]
-x11.XDefaultRootWindow.argtypes = x11.XFlush.argtypes = [c_void_p]
+x11.XDefaultRootWindow.argtypes = x11.XDestroyImage.argtypes = [c_void_p]
 x11.XSync.argtypes = [c_void_p, c_int]
 x11.XQueryTree.argtypes = [c_void_p, c_ulong] + [c_void_p] * 4
 x11.XFetchName.argtypes = [c_void_p, c_ulong, c_void_p]
@@ -77,25 +77,39 @@ class Display:
         x11.XSendEvent(self.x, window, 0, 0, byref(event))
         x11.XSync(self.x, 0)
 
-    def picture(self, width, height, path):
-        """Writes a PNG of the top left corner of the display."""
-        image = ctypes.cast(x11.XGetImage(self.x, self.root, 0, 0, width, height, 0xFFFFFFFF, 2),
-                            ctypes.POINTER(Image)).contents
+    def pixels(self, width, height):
+        """The top left corner of the display, three bytes for each pixel."""
+        found = x11.XGetImage(self.x, self.root, 0, 0, width, height, 0xFFFFFFFF, 2)
+        image = ctypes.cast(found, ctypes.POINTER(Image)).contents
         data = ctypes.string_at(image.data, image.bytes_per_line * height)
-        rows = bytearray()
-        for y in range(height):
-            row = data[y * image.bytes_per_line:][:width * 4]
-            pixels = bytearray(width * 3)
-            pixels[0::3], pixels[1::3], pixels[2::3] = row[2::4], row[1::4], row[0::4]
-            rows += b"\0" + pixels
+        x11.XDestroyImage(found)
+        pixels = bytearray(width * height * 3)
+        pixels[0::3], pixels[1::3], pixels[2::3] = data[2::4], data[1::4], data[0::4]
+        return bytes(pixels)
 
-        def chunk(kind, body):
-            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    def still(self, width, height):
+        """The pixels, once some frames in a row are the same."""
+        last, same = None, 0
+        while same < 4:
+            time.sleep(0.05)
+            now = self.pixels(width, height)
+            same = same + 1 if now == last else 0
+            last = now
+        return last
 
-        header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-        with open(path, "wb") as file:
-            file.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(bytes(rows)))
-                       + chunk(b"IEND", b""))
+
+def save(pixels, width, path):
+    """Writes the pixels as a PNG."""
+    row = width * 3
+    rows = b"".join(b"\0" + pixels[at:at + row] for at in range(0, len(pixels), row))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    header = struct.pack(">IIBBBBB", width, len(pixels) // row, 8, 2, 0, 0, 0)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows))
+                     + chunk(b"IEND", b""))
 
 
 def wait_for(check, what, seconds=20):

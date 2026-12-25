@@ -1,14 +1,17 @@
 """Real windows on a virtual display: run it with test/hidden.sh."""
 
+import math
 import os
 import pathlib
 import re
+import struct
 import subprocess
 import tempfile
 import threading
 import unittest
+import wave
 
-from display import Display, wait_for
+from display import Display, save, wait_for
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PICTURES = pathlib.Path(os.environ.get("PICTURES", tempfile.gettempdir()))
@@ -28,7 +31,13 @@ class Program:
         self.reader.start()
         self.display = Display()
         self.window = wait_for(lambda: self.display.window(title), f"window {title}", 60)
+        self.size = size
         self.display.place(self.window, *size)
+        blank = self.display.still(*size)[:3] * (size[0] * size[1])
+        wait_for(lambda: self.display.pixels(*size) != blank, "first frame")
+
+    def picture(self, name):
+        save(self.display.still(*self.size), self.size[0], PICTURES / f"{name}.png")
 
     def last(self, pattern):
         found = [tuple(match.groups()) for match in map(pattern.match, list(self.lines)) if match]
@@ -66,6 +75,7 @@ class ContractTest(WindowTest):
 
     def use(self, program, x, index):
         """Clicks a part, and gives the version of the tree that was there, the event and the draw that answers it."""
+        program.display.still(*program.size)
         shown, before = program.last(DRAW), program.last(EVENT)
         program.display.click(x, part(index))
         version, *event = program.next(EVENT, before)
@@ -74,7 +84,7 @@ class ContractTest(WindowTest):
 
     def test_each_use_says_the_tree_the_widget_and_the_number_of_the_value(self):
         program = self.contract()
-        program.display.picture(400, 640, PICTURES / "widgets.png")
+        program.picture("widgets")
         self.assertEqual(program.last(DRAW), ("1", "false", "0"))
         self.assertEqual(self.use(program, 200, 1), (["2", "0", "0"], ("2", "false", "0")))
         self.assertEqual(self.use(program, 200, 3), (["4", "1", "1"], ("3", "false", "1")))
@@ -103,17 +113,79 @@ class ContractTest(WindowTest):
         self.assertEqual([int(event[2]) for event in slid], list(range(5, 5 + len(slid))))
         self.assertEqual(sorted(int(event[3]) for event in slid), [int(event[3]) for event in slid])
         self.assertEqual({event[1] for event in events}, {"2", "4", "5", "6", "7"})
-        program.display.picture(400, 640, PICTURES / "widgets-used.png")
+        program.picture("widgets-used")
 
         program.display.click(200, part(9))
         self.assertEqual(program.end(), (0, ""))
         self.assertEqual(program.lines[-1], "ended 1\n")
+
+    def test_no_click_is_lost_while_the_tree_changes(self):
+        program = self.contract()
+        for _ in range(60):
+            program.display.click(200, part(1))
+        program.display.click(200, part(9))
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines[-1], "ended 60\n")
 
     def test_a_closed_window_ends_the_app_and_then_its_screen(self):
         program = self.contract("wait")
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
         self.assertEqual(program.lines[-3:], ["event Event.Back\n", "ended 0\n", "gone the window is closed\n"])
+
+
+def tone(path, seconds):
+    with wave.open(str(path), "wb") as file:
+        file.setparams((1, 2, 8000, 0, "NONE", ""))
+        file.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(n / 4))) for n in range(8000 * seconds)))
+
+
+class PlayerTest(WindowTest):
+    def player(self, tracks):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        tone(pathlib.Path(folder.name, "tone"), 20)
+        for name in tracks:
+            pathlib.Path(folder.name, name).hardlink_to(pathlib.Path(folder.name, "tone"))
+        pathlib.Path(folder.name, "0000 broken.mp3").write_text("not audio")
+        return self.start("Player", ROOT / "examples/player/player.agc", folder.name, size=(480, 640))
+
+    def color(self, program, x, y):
+        at = 3 * (y * 480 + x)
+        return program.display.still(480, 640)[at:at + 3]
+
+    def test_plays_one_of_many_tracks_and_closes_meanwhile(self):
+        name = "Canción 🎵 with a name that does not fit in the window"
+        program = self.player([f"{n:04} {name}.wav" for n in range(1, 1001)])
+        quiet = self.color(program, 415, 270)
+        # The first track is no audio, and the next press plays another one.
+        program.display.click(240, 143)
+        program.display.click(437, 270)
+        program.display.move(240, 620)
+        wait_for(lambda: self.color(program, 415, 270) != quiet, "track that plays")
+        # The slider of the position moves by itself once the sound plays.
+        before = program.display.pixels(480, 120)
+        wait_for(lambda: program.display.pixels(480, 120) != before, "position")
+        program.picture("player")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+    def test_a_folder_with_nothing_to_play(self):
+        program = self.player([])
+        program.display.click(240, 143)
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+
+class CounterTest(WindowTest):
+    def test_the_example_of_the_readme(self):
+        program = self.start("Counter", ROOT / "examples/counter.agc", size=(320, 160))
+        for _ in range(3):
+            program.display.click(70, 90)
+        program.picture("counter")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines, ["ok(3)\n"])
 
 
 if __name__ == "__main__":

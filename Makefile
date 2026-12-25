@@ -2,7 +2,7 @@ AGENTICA ?= agentica
 PYTHON ?= python3
 
 NATIVE_GEN = deps/native-gen/cli.agc
-SOURCES = src/gpui.agc test/fixtures/contract.agc examples/player/player.agc
+SOURCES = src/gpui.agc examples/counter.agc test/fixtures/contract.agc examples/player/player.agc
 
 MINIAUDIO = examples/player/native/miniaudio.h
 MINIAUDIO_COMMIT = 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6

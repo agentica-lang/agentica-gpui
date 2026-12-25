@@ -69,9 +69,14 @@ def view(player: Player) -> Node[Msg]
     title = player.tracks[player.current].name
   end
 
+  note = "#{player.tracks.size} tracks"
+  if player.problem != ""
+    note = "This track cannot be played: #{player.problem}"
+  end
+
   Node.Col([
     Ui.text(title, Ui.Look.Title),
-    Ui.text(player.problem, Ui.Look.Note),
+    Ui.text(note, Ui.Look.Note),
     Node.Row([
       Ui.text(clock(player.position)),
       Ui.slider(player.position, 0.0, player.length, ->(second: Float) { Msg.Seek(second) }),
