@@ -158,7 +158,10 @@ def tone(path, seconds):
 
 
 class PlayerTest(WindowTest):
-    def player(self, tracks):
+    SIZE = (960, 640)
+    PLAYER = ROOT / "examples/player/player.agc"
+
+    def folder(self, tracks):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         if tracks:
@@ -166,33 +169,68 @@ class PlayerTest(WindowTest):
             pathlib.Path(folder.name, "0000 broken.mp3").write_text("not audio")
         for name in tracks:
             pathlib.Path(folder.name, name).hardlink_to(pathlib.Path(folder.name, "tone"))
-        return self.start("Player", ROOT / "examples/player/player.agc", folder.name, size=(480, 640))
+        return folder.name
 
-    def color(self, program, x, y):
-        at = 3 * (y * 480 + x)
-        return program.display.still(480, 640)[at:at + 3]
+    def rows(self, program, top, bottom, right=960):
+        line = 3 * self.SIZE[0]
+        pixels = program.display.pixels(*self.SIZE)
+        return b"".join(pixels[at:at + 3 * right] for at in range(top * line, bottom * line, line))
+
+    def moves(self, program, top, bottom, what):
+        """The left panel changes there with nobody at the mouse."""
+        before = self.rows(program, top, bottom, 460)
+        wait_for(lambda: self.rows(program, top, bottom, 460) != before, what)
 
     def test_plays_one_of_many_tracks_and_closes_meanwhile(self):
-        name = "Canción 🎵 with a name that does not fit in the window"
-        program = self.player([f"{n:04} {name}.wav" for n in range(1, 1001)])
-        quiet = self.color(program, 415, 270)
+        name = "Canción 🎵 with a name that does not fit in the panel at the right of the window"
+        folder = self.folder([f"{n:04} {name}.wav" for n in range(1, 1001)])
+        program = self.start("Player", self.PLAYER, folder, size=self.SIZE)
+        program.display.still(*self.SIZE)
         # The first track is no audio, and the next press plays another one.
-        program.display.click(240, 143)
-        program.display.click(437, 270)
-        program.display.move(240, 620)
-        wait_for(lambda: self.color(program, 415, 270) != quiet, "track that plays")
-        # The slider of the position moves by itself once the sound plays.
-        before = program.display.pixels(480, 120)
-        wait_for(lambda: program.display.pixels(480, 120) != before, "position")
-        program.picture("player")
+        program.display.click(700, 82)
+        program.display.click(700, 117)
+        program.display.move(470, 620)
+        self.moves(program, 505, 526, "position that moves")
+        self.moves(program, 160, 400, "picture that moves")
+        save(program.display.pixels(*self.SIZE), self.SIZE[0], PICTURES / "player.png")
+
+        program.display.click(236, 564)
+        program.display.move(470, 620)
+        program.picture("player-paused")
+        self.assertEqual(len(set(zip(*[iter(self.rows(program, 628, 638))] * 3))), 1, "a list past its panel")
+
+        # Another row under the mouse after the wheel, and it plays.
+        before = self.rows(program, 100, 560)
+        program.display.move(700, 300)
+        for _ in range(3):
+            program.display.click(700, 300, 5)
+        wait_for(lambda: self.rows(program, 100, 560) != before, "scroll")
+        program.display.click(700, 300)
+        self.moves(program, 160, 400, "picture that moves again")
+        save(program.display.pixels(*self.SIZE), self.SIZE[0], PICTURES / "player-scrolled.png")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+    def test_a_file_plays_at_once(self):
+        folder = self.folder(["1.wav", "2.wav"])
+        program = self.start("Player", self.PLAYER, pathlib.Path(folder, "2.wav"), size=self.SIZE)
+        self.moves(program, 505, 526, "position that moves")
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
 
     def test_an_empty_folder(self):
-        program = self.player([])
-        program.display.click(240, 143)
+        program = self.start("Player", self.PLAYER, self.folder([]), size=self.SIZE)
+        program.display.click(236, 564)
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
+
+    def test_a_path_with_nothing_to_play_ends_with_no_window(self):
+        for args, code, said in [([], 2, "usage: "), (["/nowhere"], 1, "no file or folder at /nowhere\n"),
+                                 ([__file__], 1, "test_window.py is not an MP3, FLAC or WAV file\n")]:
+            program = Program(self.PLAYER, *args)
+            self.addCleanup(program.stop)
+            ended, errors = program.end()
+            self.assertEqual((ended, errors.startswith(said)), (code, True), errors)
 
 
 class PicturesTest(WindowTest):

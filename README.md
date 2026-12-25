@@ -2,7 +2,7 @@
 
 Native windows for [Agentica](https://github.com/agentica-lang/agentica) apps, on Linux. An app is written with [`ui`](https://www.agentica-lang.com/packages/ui/) (a model, an `update` and a `view`), and this package shows it in a window drawn with [GPUI](https://github.com/zed-industries/gpui).
 
-![The music player of examples/player, light and dark](docs/player.png)
+![The music player of examples/player, dark](docs/player.png)
 
 ## Example
 
@@ -55,16 +55,28 @@ After three presses, closing the window prints `ok(3)`.
 
 `Gpui.open(title, width = 480, height = 640)` opens the window and gives the `Ui.Screen` for `Ui.run`. The window closes when the task that opened it ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
 
+A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row; with any other widget in the column they are common buttons. A strong icon button is larger than a quiet one.
+
+It shows the pictures that GPUI reads: PNG, JPEG, WebP, GIF, SVG and others, and an animated WebP or GIF moves. All the pictures of an animation are in memory at once, 4 bytes a pixel.
+
 It follows the light or dark theme of the system. A tree may be 200 nested widgets deep; a deeper one is an error.
 
 ## The player
 
-`examples/player` plays the MP3, FLAC and WAV files of a folder, with [miniaudio](https://miniaud.io):
+`examples/player` plays the MP3, FLAC and WAV files of a folder, or one file and then the ones after it, with [miniaudio](https://miniaud.io):
 
 ```sh
 make build
 cd examples/player
 agentica player.agc ~/Music
+```
+
+`examples/player/art/ribbons.py` makes its animation with Blender 4.3, on the CPU in some 12 minutes:
+
+```sh
+cd examples/player/art
+blender -b --factory-startup -P ribbons.py -- /tmp/ribbons
+ffmpeg -framerate 24 -i /tmp/ribbons/%03d.png -c:v libwebp_anim -quality 82 -compression_level 6 -loop 0 ribbons.webp
 ```
 
 ## Build

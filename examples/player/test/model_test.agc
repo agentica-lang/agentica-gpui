@@ -9,6 +9,14 @@ def test_keeps_the_audio_files_with_any_name() -> Result[Void]
   Test.eq(found[0].path, "/music/01 Canción 🎵.mp3")
 end
 
+def test_starts_with_the_file_that_it_opened() -> Result[Void]
+  tracks = Model.tracks("/music", ["a.mp3", "ba.mp3", "cover.jpg"])
+  started = try Model.starting(tracks, "ba.mp3")
+  try Test.eq([started.current, started.tracks.size], [1, 2])
+  try Test.eq(started.orders, [Order.Start("/music/ba.mp3")])
+  Test.assert(not Model.starting(tracks, "cover.jpg").ok?, "a picture plays")
+end
+
 def test_plays_each_track_after_the_other_and_stops_after_the_last() -> Result[Void]
   first = done(Model.update(player(2), Msg.Pick(0)))
   second = Model.update(first, heard(9.0, true))
