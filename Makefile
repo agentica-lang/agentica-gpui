@@ -16,7 +16,7 @@ deps: $(MINIAUDIO)
 
 # miniaudio 0.11.26.
 $(MINIAUDIO):
-	curl -fsSL -o $@.part https://raw.githubusercontent.com/mackron/miniaudio/$(MINIAUDIO_COMMIT)/miniaudio.h
+	curl -fsSL --retry 5 --retry-all-errors -o $@.part https://raw.githubusercontent.com/mackron/miniaudio/$(MINIAUDIO_COMMIT)/miniaudio.h
 	echo "$(MINIAUDIO_SHA256)  $@.part" | sha256sum -c -
 	mv $@.part $@
 
