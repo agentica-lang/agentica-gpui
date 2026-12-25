@@ -1,6 +1,14 @@
 version = 1
 
 [[package]]
+name = "audio"
+git = "https://github.com/agentica-lang/packages"
+subdir = "audio"
+tag = "audio-0.1.0"
+commit = "497d2e90fdc896b97a5cf0a1d8dec0ec360852d7"
+hash = "sha256:c2ffe7cb53e501b0faf54acf16b73c3e60235e797095860cc21d96d3e845b355"
+
+[[package]]
 name = "elm-loop"
 git = "https://github.com/agentica-lang/packages"
 subdir = "elm-loop"

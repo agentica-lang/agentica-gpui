@@ -23,10 +23,10 @@ DRAW = re.compile(r"draw ok\((\d+)\) same (true|false) heard (\d+)")
 class Program:
     """An Agentica program with one window, and what it printed so far."""
 
-    def __init__(self, *args):
+    def __init__(self, *args, env=None):
         agentica = os.environ.get("AGENTICA", "agentica")
         self.process = subprocess.Popen([agentica, *map(str, args)], stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, text=True)
+                                        stderr=subprocess.PIPE, text=True, env=env)
         self.ended = False
         self.lines = []
         self.reader = threading.Thread(target=lambda: self.lines.extend(iter(self.process.stdout.readline, "")),
@@ -69,8 +69,8 @@ class Program:
 
 
 class WindowTest(unittest.TestCase):
-    def start(self, title, *args, size):
-        program = Program(*args)
+    def start(self, title, *args, size, env=None):
+        program = Program(*args, env=env)
         self.addCleanup(program.stop)
         program.show(title, size)
         return program
@@ -221,6 +221,31 @@ class PlayerTest(WindowTest):
         self.moves(program, 505, 526, "position that moves")
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
+
+    def says_why(self, program):
+        """The line under the title is long, and nothing plays."""
+        def line():
+            rows = self.rows(program, 480, 500, 440)
+            return len({rows[at:at + 3] for y in range(20) for at in range(3 * (440 * y + 300), 3 * 440 * (y + 1), 3)})
+
+        wait_for(lambda: line() > 1, "problem of the track")
+        program.picture("player-problem")
+        program.display.close(program.window)
+        return program.end()
+
+    def test_a_file_that_is_no_audio_says_why(self):
+        folder = self.folder(["1.wav"])
+        program = self.start("Player", self.PLAYER, pathlib.Path(folder, "0000 broken.mp3"), size=self.SIZE)
+        self.assertEqual(self.says_why(program), (0, ""))
+
+    def test_a_machine_with_no_sound_says_why(self):
+        # hidden.sh leaves no device to find.
+        self.assertEqual(os.environ.get("ALSA_CONFIG_PATH"), "/dev/null")
+        folder = self.folder(["1.wav"])
+        env = {name: value for name, value in os.environ.items() if name != "PLAYER_SILENT"}
+        program = self.start("Player", self.PLAYER, pathlib.Path(folder, "1.wav"), size=self.SIZE, env=env)
+        # The libraries of the system say on stderr what they miss.
+        self.assertEqual(self.says_why(program)[0], 0)
 
     def test_an_empty_folder(self):
         program = self.start("Player", self.PLAYER, self.folder([]), size=self.SIZE)
