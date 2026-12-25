@@ -52,6 +52,12 @@ struct Player
   scene: Optional[Scene] = none
 end
 
+## The ids of the tracks before and after the current one, that are there.
+struct Sides
+  before: Optional[Int]
+  after: Optional[Int]
+end
+
 ## `length` and `position` are in seconds, and zero with no track. `bands` is how strong the sound is now, from low to high.
 struct Status
   length: Float
@@ -73,6 +79,8 @@ end
 enum Msg
   ## The track with that id.
   Pick(Int)
+  Previous
+  Next
   Remove(Int)
   Clear
   ## These four are work for the disk, and the ones after them what came of it.
@@ -102,10 +110,10 @@ def tracks(paths: List[String]) -> List[Track]
   paths.select { |path| Playlist.music?(path) }.map { |path| Track(name: name(path), path: path) }
 end
 
-## The id of the track before the current one, and of the one after it, that are there.
-def before(player: Player) -> Optional[Int] = beside(player, -1)
-
-def after(player: Player) -> Optional[Int] = beside(player, 1)
+def sides(player: Player) -> Sides
+  ids = in_order(player)
+  Sides(before: beside(player, ids, -1), after: beside(player, ids, 1))
+end
 
 def scene(player: Player) -> Scene = player.scene.unwrap_or(Picture.rest())
 
@@ -127,7 +135,9 @@ end
 
 def update(player: Player, msg: Msg) -> Player
   case msg
-    Msg.Pick(id) -> begun(player.with(notice: ""), index_of(player, id), 0.0)
+    Msg.Pick(id) -> begun(player.with(notice: "", deck: picked(player, id)), index_of(player, id), 0.0)
+    Msg.Previous -> begun(player.with(notice: ""), index_of(player, sides(player).before.unwrap_or(-1)), 0.0)
+    Msg.Next -> begun(player.with(notice: ""), index_of(player, sides(player).after.unwrap_or(-1)), 0.0)
     Msg.Remove(id) -> removed(player.with(notice: ""), index_of(player, id))
     Msg.Clear -> cleared(player)
     Msg.Save if player.tracks.empty? -> player
@@ -159,8 +169,8 @@ def update(player: Player, msg: Msg) -> Player
     Msg.Repeat(repeat) -> player.with(repeat: repeat)
     Msg.Shuffle(on) ->
       # The one that plays is the first of the order.
-      others = player.tracks.map { |track| track.id }.select { |id| id != current_id(player) }
-      dealt(player.with(shuffle: on, deck: [current_id(player)]), others)
+      shuffled = dealt(player.with(shuffle: on, deck: []), player.tracks.map { |track| track.id })
+      shuffled.with(deck: picked(shuffled.with(current: -1), current_id(player)))
   end
 end
 
@@ -186,6 +196,17 @@ def dealt(player: Player, ids: List[Int]) -> Player
   player.with(deck: player.deck + deal.ids, seed: deal.seed)
 end
 
+# The deck with that track right after the current one, or first when there is none, so that the others keep
+# their turn.
+def picked(player: Player, id: Int) -> List[Int]
+  current = current_id(player)
+  return player.deck if id == current or not player.deck.include?(id)
+
+  others = player.deck.select { |other| other != id }
+  place = others.find_index { |other| other == current }.unwrap_or(-1) + 1
+  others.take(place) + [id] + others.drop(place)
+end
+
 # With the current one, and without the others that are gone.
 def in_order(player: Player) -> List[Int]
   current = current_id(player)
@@ -200,8 +221,10 @@ def in_order(player: Player) -> List[Int]
   player.deck.select { |id| known.key?(id) }
 end
 
-def beside(player: Player, step: Int) -> Optional[Int]
-  case Turns.neighbour(in_order(player), current_id(player), step, player.repeat == Repeat.All)
+def after(player: Player) -> Optional[Int] = sides(player).after
+
+def beside(player: Player, ids: List[Int], step: Int) -> Optional[Int]
+  case Turns.neighbour(ids, current_id(player), step, player.repeat == Repeat.All)
     some(id) if player.current < 0 or id != current_id(player) or not player.tracks[player.current].missing -> some(id)
     _ -> none
   end

@@ -40,6 +40,22 @@ def test_draws_the_bands_in_their_places() -> Result[Void]
   Test.eq(Picture.shapes(Look.Ribbons, scene), [])
 end
 
+def test_the_wave_has_two_equal_sides_that_end_flat() -> Result[Void]
+  scene = after(Picture.rest(), List.repeat(0.4, Picture.BANDS), 8)
+  waves = Picture.shapes(Look.Wave, scene).drop(1)
+  for shape in waves
+    case shape
+      Shape.Polygon(points, _) ->
+        over = (0...(points.size / 4)).to_a.map { |at| points[at * 2 + 1] }
+        try Test.eq([over.first, over.last], [0.498, 0.498])
+        try Test.eq(over, over.reverse)
+      _ -> return error("a wave is a polygon")
+    end
+  end
+
+  Test.eq(waves.size, 4)
+end
+
 private
 
 def tone(band: Int) -> List[Float]

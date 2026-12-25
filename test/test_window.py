@@ -345,6 +345,12 @@ class PlayerTest(WindowTest):
         program.display.click(877, 48)
         program.display.move(470, 620)
         wait_for(lambda: lists() == there, "the same rows")
+        for what in ("options over the rows", "the rows back in their place"):
+            now = lists()
+            program.display.click(440, 607)
+            program.display.move(470, 620)
+            changes(now, what)
+        wait_for(lambda: lists() == there, "the same rows after the options")
         # Another list starts at its top.
         program.display.click(843, 48)
         program.display.move(470, 620)
@@ -367,9 +373,10 @@ class PlayerTest(WindowTest):
         rest = self.rows(program, 20, 400, 460)
         program.display.click(700, 377)
         wait_for(lambda: self.rows(program, 20, 250, 460) != rest[:3 * 460 * 230], "a high bar")
+        moving = program.cpu()
         program.display.click(*play)
         wait_for(lambda: self.rows(program, 20, 400, 460) == rest, "bars at rest")
-        self.assertLess(program.cpu(), 0.2)
+        self.assertLess(program.cpu(), moving / 2)
         program.display.click(*close)
         program.display.move(470, 630)
         # The track that was picked is another row now.

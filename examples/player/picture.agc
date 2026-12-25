@@ -191,7 +191,7 @@ end
 
 # Four points for each one, on a curve between them, that ends at zero.
 def smooth(levels: List[Float]) -> List[Float]
-  ends = [0.0, 0.0] + levels + [0.0, 0.0]
+  ends = [0.0, 0.0, 0.0] + levels + [0.0, 0.0, 0.0]
   soft = (1...(ends.size - 1)).to_a.map { |at| (ends[at - 1] + ends[at] * 2.0 + ends[at + 1]) / 4.0 }
   points: List[Float] = []
   for at in 0...(soft.size - 1)
@@ -201,5 +201,5 @@ def smooth(levels: List[Float]) -> List[Float]
     end
   end
 
-  points
+  points.push(soft.last)
 end

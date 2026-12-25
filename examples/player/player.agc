@@ -205,8 +205,7 @@ def now_playing(art: String, player: Player) -> Node[Msg]
 end
 
 def buttons(art: String, player: Player) -> Node[Msg]
-  before = Model.before(player)
-  after = Model.after(player)
+  sides = Model.sides(player)
   toggle = "Play"
   if player.playing
     toggle = "Pause"
@@ -216,14 +215,12 @@ def buttons(art: String, player: Player) -> Node[Msg]
   quiet = Ui.Tone.Quiet
   Node.Row([
     Node.Spacer,
-    Ui.icon_button("#{icons}/previous.svg", "Previous", to(before), tone: quiet, enabled: before.some?),
+    Ui.icon_button("#{icons}/previous.svg", "Previous", Msg.Previous, tone: quiet, enabled: sides.before.some?),
     Ui.icon_button("#{icons}/#{toggle.downcase}.svg", toggle, Msg.Toggle, enabled: not player.tracks.empty?),
-    Ui.icon_button("#{icons}/next.svg", "Next", to(after), tone: quiet, enabled: after.some?),
+    Ui.icon_button("#{icons}/next.svg", "Next", Msg.Next, tone: quiet, enabled: sides.after.some?),
     Node.Spacer,
   ])
 end
-
-def to(track: Optional[Int]) -> Msg = Msg.Pick(track.unwrap_or(-1))
 
 def volume(art: String, player: Player) -> Node[Msg]
   Node.Row([
@@ -273,8 +270,8 @@ def tracks(art: String, shown: Shown) -> Node[Msg]
 end
 
 def options(player: Player) -> Node[Msg]
-  looks = [Look.Ribbons, Look.Bars, Look.Rings, Look.Wave]
-  repeats = [Repeat.Off, Repeat.All, Repeat.One]
+  looks = Look.values
+  repeats = Repeat.values
   Node.Col([
     Ui.text("Picture", Ui.Look.Note),
     Ui.choice(

@@ -49,7 +49,7 @@ def test_passes_over_a_file_that_is_gone_and_says_why_when_it_is_pressed() -> Re
   passed = Model.update(done(Model.update(playing, heard(9.0, true))), gone)
   try Test.eq([passed.current, passed.orders.size], [2, 1])
   try Test.eq(passed.tracks.map { |track| track.missing }, [false, true, false])
-  try Test.eq(Model.before(passed), some(0))
+  try Test.eq(Model.sides(passed).before, some(0))
   pressed = Model.update(done(Model.update(passed, Msg.Pick(1))), gone)
   try Test.eq(pressed.playing, false)
   try Test.eq(pressed.problem, "there is no file at /1")
@@ -115,20 +115,51 @@ def test_a_shuffle_plays_each_track_once_and_goes_back() -> Result[Void]
   other = to_the_end(Model.update(first.with(seed: 7), Msg.Shuffle(true)))
   try Test.assert(other != to_the_end(playing), "each seed gives the same order")
 
-  next = Model.update(playing, Msg.Pick(Model.after(playing).unwrap!))
-  try Test.eq(Model.before(next), some(3))
-  try Test.eq(Model.before(playing), none)
+  next = Model.update(playing, Msg.Next)
+  try Test.eq(Model.sides(next).before, some(3))
+  try Test.eq(Model.sides(playing).before, none)
+  try Test.eq(Model.update(next, Msg.Previous).current, 3)
+  # The next one takes the place of the one that plays and leaves, and the rest follow.
+  less = done(Model.update(next, Msg.Remove(Model.sides(playing).after.unwrap!)))
+  try Test.eq(less.playing, true)
+  left = to_the_end(less)
+  try Test.eq([left.size, (left + ["/3"]).uniq.size], [6, 7])
   # Without the shuffle the list goes on from the track that plays.
-  Test.eq(Model.after(Model.update(playing, Msg.Shuffle(false))), some(4))
+  Test.eq(Model.sides(Model.update(playing, Msg.Shuffle(false))).after, some(4))
+end
+
+def test_a_track_that_is_picked_in_a_shuffle_leaves_the_others_to_play() -> Result[Void]
+  every = (0...10).to_a.map { |n| "/#{n}" }
+  silent = Model.update(player(10), Msg.Shuffle(true))
+  for id in 0...10
+    try Test.eq(to_the_end(done(Model.update(silent, Msg.Pick(id)))).sort, every)
+  end
+
+  playing = done(Model.update(silent, Msg.Pick(3)))
+  for id in [0, 1, 2, 4, 5, 6, 7, 8, 9]
+    picked = done(Model.update(playing, Msg.Pick(id)))
+    try Test.eq((["/3"] + to_the_end(picked)).sort, every)
+    # The one before is the one that was heard.
+    try Test.eq(Model.sides(picked).before, some(3))
+  end
+
+  # In the middle: 3 and the second one were heard, and the last one of the order is picked.
+  second = done(Model.update(playing, Msg.Next))
+  last = to_the_end(second).last
+  third = done(Model.update(second, Msg.Pick(second.tracks.find_index { |track| track.path == last }.unwrap!)))
+  try Test.eq(Model.sides(third).before, some(second.current))
+  Test.eq((["/3", "/#{second.current}"] + to_the_end(third)).sort, every)
 end
 
 def test_repeats_all_or_one() -> Result[Void]
   last = done(Model.update(player(3), Msg.Pick(2)))
   all = Model.update(last, Msg.Repeat(Repeat.All))
-  try Test.eq([Model.after(last), Model.after(all), Model.before(all)], [none, some(0), some(1)])
+  try Test.eq([Model.sides(last).after, Model.sides(all).after, Model.sides(all).before], [none, some(0), some(1)])
   try Test.eq(Model.update(all, heard(9.0, true)).orders, [Order.Start("/0", 0.0)])
   one = Model.update(last, Msg.Repeat(Repeat.One))
   try Test.eq(Model.update(one, heard(9.0, true)).orders, [Order.Start("/2", 0.0)])
+
+  try Test.eq([Model.update(one, Msg.Previous).current, Model.update(one, Msg.Next).orders.size], [1, 0])
 
   shuffled = Model.update(all, Msg.Shuffle(true))
   order = to_the_end(shuffled)

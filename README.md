@@ -105,8 +105,8 @@ agentica player.agc [PATH]
 - Files, folders and lists dropped on the window go to the end of the list.
 - A folder gives its files in order of name, and then those of the folders in it, one after the other. Names that start with a dot and links to folders are left out, and the player says when a folder cannot be read. The list holds 10,000 tracks, and the player says when it was cut.
 - A saved list is an `.m3u8` in UTF-8, with a path on each line, relative for the files under its folder. A list of another program may be up to 16 MiB; addresses of the network, other lists and Windows drives in it are left out, and the player says how many. To save over such a list loses them, and its titles and comments.
-- The gear beside the volume opens the options over the list, and closes them, as their last button does. They are for the picture (the 3D animation, or bars, rings or a wave that follow the sound), for the repeat (off, all or one) and for the shuffle. The next run starts without them.
-- A shuffle plays each track once, from the one that plays now, and then stops, or starts the same order again with "All". A track that comes later goes to its end.
+- The gear beside the volume opens the options above the list, and closes them, as their last button does. They are for the picture (the 3D animation, or bars, rings or a wave that follow the sound), for the repeat (off, all or one) and for the shuffle. The next run starts without them.
+- A shuffle plays each track once, from the one that plays now, and then stops, or starts the same order again with "All". A song that is picked in the list comes right after the one that played, and a track that comes later goes to the end.
 - A picture of the sound moves some 30 times a second. When the sound stops it comes to rest, and then costs nothing.
 - A file that is gone stays in the list as "missing" and is passed over.
 
