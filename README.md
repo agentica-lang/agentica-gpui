@@ -134,7 +134,7 @@ The package is not published yet: its native file is larger than the 1 MiB that 
 ```toml
 [dependencies]
 gpui = { path = "../agentica-gpui" }
-ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.2.0", subdir = "ui" }
+ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.3.0", subdir = "ui" }
 ```
 
 Then `import Gpui from "pkg/gpui/gpui"`.

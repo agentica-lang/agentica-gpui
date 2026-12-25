@@ -7,4 +7,4 @@ blank_line_after_end = true
 [dependencies]
 audio = { git = "https://github.com/agentica-lang/packages", tag = "audio-0.1.0", subdir = "audio" }
 gpui = { path = "../.." }
-ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.2.0", subdir = "ui" }
+ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.3.0", subdir = "ui" }
