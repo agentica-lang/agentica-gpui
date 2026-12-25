@@ -108,6 +108,11 @@ fn run(title: String, width: f32, height: f32, link: Arc<Link>, opened: Sender<R
                             break;
                         }
                     }
+                    Order::Paint(shapes) => {
+                        if window.update(cx, |stage, _, cx| stage.paint(shapes, cx)).is_err() {
+                            break;
+                        }
+                    }
                     Order::Ask(question, dialog) => cx.update(|cx| files::ask(&question, dialog, cx)),
                     Order::Quit => break,
                 }

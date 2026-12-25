@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import wave
 
@@ -395,6 +396,85 @@ class PicturesTest(WindowTest):
         program.display.click(40, 610)
         self.assertEqual(program.end(), (0, ""))
         self.assertEqual(program.lines, ["ok(1)\n"])
+
+
+class CanvasTest(WindowTest):
+    BACK, GREEN, RED, BLUE = (32, 32, 32), (0, 255, 0), (255, 0, 0), (0, 0, 255)
+
+    def shot(self):
+        width, height = self.program.size
+        pixels = self.program.display.pixels(width, height)
+        return lambda x, y: tuple(pixels[3 * (int(y) * width + int(x)):][:3])
+
+    def shows(self, what, check):
+        """Waits for a picture that is right, and gives it."""
+        def look():
+            shot = self.shot()
+            return shot if check(shot) else None
+        return wait_for(look, what)
+
+    def next(self):
+        self.program.display.click(200, 32)
+
+    def cpu(self):
+        """The seconds that the program worked in the next one."""
+        def used():
+            fields = pathlib.Path(f"/proc/{self.program.process.pid}/stat").read_text().rpartition(")")[2].split()
+            return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+        before = used()
+        time.sleep(1)
+        return used() - before
+
+    def right(self, shot):
+        """The shapes of the fixture, in the place that the first one fills."""
+        width, height = self.program.size
+        top = next((y for y in range(height) if shot(0.6 * width, y) == self.BACK), height)
+        left, right, bottom = 16, width - 16, height - 16
+        if bottom - top < 100:
+            return False
+        short = min(right - left, bottom - top)
+        at = lambda x, y: shot(left + x * (right - left), top + y * (bottom - top))
+        round_at = lambda dx, dy: shot((left + right) / 2 + dx * short, (top + bottom) / 2 + dy * short)
+        inside = [round_at(dx, dy) for dx, dy in [(0.23, 0), (-0.23, 0), (0, 0.23), (0, -0.23)]]
+        outside = [round_at(dx, dy) for dx, dy in [(0.27, 0), (-0.27, 0), (0, 0.27), (0, -0.27), (0.2, 0.2)]]
+        return (inside == [self.GREEN] * 4 and outside == [self.BACK] * 5
+                # A triangle, and a see-through line, one color to its round end.
+                and [at(0.95, 0.1), at(0.8, 0.3)] == [self.BLUE, self.BACK]
+                and self.BACK != at(0.5, 0.92) == at(0.79, 0.92) == shot(left + 0.8 * (right - left) + 0.02 * short, top + 0.92 * (bottom - top))
+                # A bar thinner than a pixel shows.
+                and any(at(0.1 + n / (right - left), 0.7) != self.BACK for n in (-1, 0, 1))
+                # What is outside the canvas is cut, at the top and at the left.
+                and at(0.05, 0.02) == self.RED and shot(left + 5, top - 2) not in (self.RED, self.BACK)
+                and shot(left - 2, top + 5) != self.RED)
+
+    def test_shapes_follow_the_window_the_tree_and_the_frames(self):
+        self.program = program = self.start("Canvas", ROOT / "test/fixtures/canvas.agc", size=(400, 640))
+        self.shows("shapes", self.right)
+        program.picture("canvas")
+        program.size = (400, 300)
+        program.display.place(program.window, *program.size)
+        self.shows("shapes in a smaller window", self.right)
+
+        # It leaves with its shapes, and comes back with them.
+        self.next()
+        self.shows("no canvas", lambda shot: shot(200, 280) not in (self.BACK, self.GREEN))
+        self.next()
+        self.shows("shapes that are back", self.right)
+
+        # A canvas that moves, and a press while it does.
+        self.next()
+        middle = lambda shot: shot(200, 280)
+        self.shows("a frame", lambda shot: middle(shot) == self.RED)
+        self.shows("another frame", lambda shot: middle(shot) == self.BLUE)
+        moving = self.cpu()
+        self.next()
+        program.display.move(5, 5)
+        program.display.still(*program.size)
+        # At rest nothing is drawn.
+        self.assertLess(self.cpu(), moving / 2)
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+        self.assertRegex(program.lines[-1], r"^ok\(Model\(step: 4, frames: \d+\)\)$")
 
 
 class FlipsTest(WindowTest):

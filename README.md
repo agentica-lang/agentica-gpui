@@ -85,6 +85,8 @@ It shows PNG, JPEG, WebP, GIF and SVG files, and an animated WebP or GIF moves. 
 - One that needs more than 256 MB, has a side over 8,192 pixels, or has more than 2,000 pictures. While it is read it may take some times more.
 - An SVG that is compressed, larger than 1 MB, or that has anything but plain shapes: an image, `use`, text, a filter, a pattern, a marker, a mask, a clip path, an `<!ENTITY`, or elements over 100 deep. It is drawn at twice its size, so its sides have half the limit, and one with very many shapes for its size, or with see-through parts on a very large sheet, is refused too. An icon is an SVG of 64 KB at most.
 
+A `Ui.canvas` shows what `App.paint` gives for it. A frame of `Ui.Sub.Frames` paints only the canvases, over the tree as it was drawn last, so it costs the same beside a list of 10,000 rows. A picture at rest is not painted again until something else in the window changes. The sides of a polygon that cross leave holes. The colors are the ones of the app, also when the theme changes.
+
 It follows the light or dark theme of the system. A tree may be 200 nested widgets deep; a deeper one is an error.
 
 ## The player
@@ -132,7 +134,7 @@ The package is not published yet: its native file is larger than the 1 MiB that 
 ```toml
 [dependencies]
 gpui = { path = "../agentica-gpui" }
-ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.2.0", subdir = "ui" }
+ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.3.0", subdir = "ui" }
 ```
 
 Then `import Gpui from "pkg/gpui/gpui"`.
