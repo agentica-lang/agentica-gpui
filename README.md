@@ -55,9 +55,9 @@ After three presses, closing the window prints `ok(3)`.
 
 `Gpui.open(title, width = 480, height = 640)` opens the window and gives the `Ui.Screen` for `Ui.run`. The window closes when the task that opened it ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
 
-A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row; with any other widget in the column they are common buttons. A strong icon button is larger than a quiet one.
+A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row; with any other widget in the column they are common buttons, and the list goes back to its top when it changes from one to the other. A strong icon button is larger than a quiet one.
 
-It shows the pictures that GPUI reads: PNG, JPEG, WebP, GIF, SVG and others, and an animated WebP or GIF moves. All the pictures of an animation are in memory at once, 4 bytes a pixel.
+It shows the pictures that GPUI reads: PNG, JPEG, WebP, GIF, SVG and others, and an animated WebP or GIF moves. A file is read once while it stays in the tree. All the pictures of an animation are in memory at once, 4 bytes a pixel: one that needs more than 256 MB, or a picture with a side over 8,192 pixels, is not shown.
 
 It follows the light or dark theme of the system. A tree may be 200 nested widgets deep; a deeper one is an error.
 
@@ -98,7 +98,7 @@ The package is not published yet: its native file is larger than the 1 MiB that 
 ```toml
 [dependencies]
 gpui = { path = "../agentica-gpui" }
-ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.1.0", subdir = "ui" }
+ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.2.0", subdir = "ui" }
 ```
 
 Then `import Gpui from "pkg/gpui/gpui"`.

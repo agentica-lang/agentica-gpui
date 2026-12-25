@@ -200,12 +200,16 @@ class PlayerTest(WindowTest):
         self.assertEqual(len(set(zip(*[iter(self.rows(program, 628, 638))] * 3))), 1, "a list past its panel")
 
         # Another row under the mouse after the wheel, and it plays.
-        before = self.rows(program, 100, 560)
         program.display.move(700, 300)
+        program.display.still(*self.SIZE)
+        before = self.rows(program, 100, 560)
+        title = self.rows(program, 432, 492, 460)
         for _ in range(3):
             program.display.click(700, 300, 5)
         wait_for(lambda: self.rows(program, 100, 560) != before, "scroll")
+        self.assertEqual(self.rows(program, 432, 492, 460), title)
         program.display.click(700, 300)
+        wait_for(lambda: self.rows(program, 432, 492, 460) != title, "title of the row")
         self.moves(program, 160, 400, "picture that moves again")
         save(program.display.pixels(*self.SIZE), self.SIZE[0], PICTURES / "player-scrolled.png")
         program.display.close(program.window)
@@ -237,16 +241,20 @@ class PicturesTest(WindowTest):
     def test_a_picture_takes_its_room_and_a_missing_one_says_so(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        red, green = b"\xff\0\0", b"\0\xff\0"
+        red, green, blue = b"\xff\0\0", b"\0\xff\0", b"\0\0\xff"
         save(red * 600 * 200, 600, pathlib.Path(folder.name, "wide.png"))
         save(green * 40 * 20, 40, pathlib.Path(folder.name, "small.png"))
+        shape = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><path fill="#00f" d="M0 0h40v20H0z"/></svg>'
+        pathlib.Path(folder.name, "shape.svg").write_text(shape)
+        pathlib.Path(folder.name, "broken.svg").write_text("no picture")
         program = self.start("Pictures", ROOT / "test/fixtures/pictures.agc", folder.name, size=(400, 640))
 
         def color(x, y):
             at = 3 * (y * 400 + x)
             return program.display.pixels(400, 640)[at:at + 3]
 
-        wait_for(lambda: color(200, 77) == red and color(200, 160) == green, "pictures")
+        wait_for(lambda: color(200, 77) == red and color(200, 160) == green
+                 and color(88, 193) == blue, "pictures")
         program.picture("pictures")
         # In a column: as wide as it, or as the file, in the middle.
         self.assertEqual([color(20, 77), color(380, 77), color(182, 160), color(218, 160)], [red, red, green, green])
@@ -254,9 +262,38 @@ class PicturesTest(WindowTest):
         # In a row: its own size, at its place.
         self.assertEqual([color(20, 193), color(52, 193)], [green, green])
         self.assertNotEqual(color(60, 193), green)
-        program.display.click(200, 620)
+        self.assertEqual([color(70, 193), color(106, 193)], [blue, blue])
+        self.assertNotEqual(color(112, 193), blue)
+
+        pixels = program.display.still(400, 640)
+        rows = [set(zip(*[iter(pixels[at:at + 1200])] * 3)) for at in range(0, len(pixels), 1200)]
+        # The same picture whole in a column and in the room that is left, and a line of text for each missing one.
+        self.assertAlmostEqual(sum(tuple(red) in row for row in rows), 2 * 368 / 3, delta=3)
+        self.assertTrue(all(any(len(row) > 4 for row in rows[at:at + 12]) for at in (222, 250)))
+
+        # The icon is no picture, so that its button is as wide as one with a text.
+        program.display.click(40, 610)
         self.assertEqual(program.end(), (0, ""))
         self.assertEqual(program.lines, ["ok(1)\n"])
+
+
+class FlipsTest(WindowTest):
+    def test_the_pictures_that_left_are_let_go(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        first = pathlib.Path(folder.name, "0.png")
+        save(b"\xff\0\0" * 2000 * 1000, 2000, first)
+        for n in range(1, 200):
+            pathlib.Path(folder.name, f"{n}.png").hardlink_to(first)
+        save(b"\0\xff\0" * 2000 * 1000, 2000, pathlib.Path(folder.name, "200.png"))
+        program = self.start("Flips", ROOT / "test/fixtures/flips.agc", folder.name, size=(400, 640))
+        middle = 3 * (100 * 400 + 200)
+        wait_for(lambda: program.display.pixels(400, 640)[middle:middle + 3] == b"\0\xff\0", "last picture")
+        status = pathlib.Path(f"/proc/{program.process.pid}/status").read_text()
+        # Some 370 MB, and 730 MB when those that left while they loaded are kept.
+        self.assertLess(int(re.search(r"VmRSS:\s+(\d+)", status)[1]), 500_000)
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
 
 
 class DeepTest(WindowTest):

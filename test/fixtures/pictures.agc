@@ -24,10 +24,11 @@ def view(folder: String) -> Node[Int]
   Node.Col([
     Ui.image("#{folder}/wide.png"),
     Ui.image("#{folder}/small.png"),
-    Node.Row([Ui.image("#{folder}/small.png"), Ui.text("beside")]),
+    Node.Row([Ui.image("#{folder}/small.png"), Ui.image("#{folder}/shape.svg"), Ui.text("beside")]),
     Ui.image("#{folder}/missing.png"),
+    Ui.image("#{folder}/missing.png", "The cover"),
     Node.Fill(Ui.image("#{folder}/wide.png")),
     Node.Scroll("list", Node.Col([Ui.text("Buttons with a text"), Ui.button("One", 1, tone: Ui.Tone.Quiet)])),
-    Ui.button("Quit", 1),
+    Ui.icon_button("#{folder}/broken.svg", "Quit", 1),
   ])
 end

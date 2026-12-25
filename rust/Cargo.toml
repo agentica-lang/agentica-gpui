@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 agentica-native = { path = "../deps/native-gen/native/agentica-native" }
 gpui = { version = "=0.3.0", default-features = false, features = ["wayland", "x11"] }
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland", "x11"] }
+image = { version = "0.25", default-features = false, features = ["gif", "webp"] }
 
 [profile.release]
 debug = 0

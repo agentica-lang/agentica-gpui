@@ -3,44 +3,62 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{Cursor, Read};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AppContext, Bounds, ContentMask, Context, Corners, Entity, ImgResourceLoader, Pixels, Render, RenderImage,
-    Resource, SharedString, Size, StyleRefinement, Task, Window, canvas, div, point, prelude::*, px, size,
+    AppContext, Bounds, ContentMask, Context, Corners, Entity, Pixels, Render, RenderImage, SMOOTH_SVG_SCALE_FACTOR,
+    SharedString, Size, StyleRefinement, SvgRenderer, Task, Window, canvas, div, point, prelude::*, px, size,
 };
+use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
+use image::{AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader};
 
 use crate::link::{Link, Picture as Tree};
 use crate::tree::{Kind, Node};
 use crate::view::View;
 
-/// Files that left the tree and keep their pictures, for an app that goes from one to another and back.
-const KEPT: usize = 4;
-const CORNER: Pixels = px(8.0);
+const LARGEST_FILE: u64 = 128 << 20;
+/// All the pictures of an animation are in memory at once.
+const LARGEST_DECODED: u64 = 256 << 20;
+/// The side of the largest texture that every GPU takes.
+const LONGEST_SIDE: u32 = 8192;
+
+struct Loaded {
+    image: Arc<RenderImage>,
+    size: Size<Pixels>,
+    svg: Option<Vec<u8>>,
+}
 
 #[derive(Clone)]
 pub struct Picture {
-    image: Arc<RenderImage>,
+    loaded: Arc<Loaded>,
     since: Instant,
 }
 
 impl Picture {
     pub fn size(&self) -> Size<Pixels> {
-        self.image.size(0).map(|side| px(side.0 as f32))
+        self.loaded.size
+    }
+
+    /// The file itself, when it is an SVG.
+    pub fn svg(&self) -> Option<&[u8]> {
+        self.loaded.svg.as_deref()
     }
 
     /// The picture for now, and how long it stays.
     fn frame(&self) -> (usize, Option<Duration>) {
-        let count = self.image.frame_count();
-        // Some files say that a picture takes no time.
-        let delay = |frame| Duration::from(self.image.delay(frame)).max(Duration::from_millis(10));
-        let whole: Duration = (0..count).map(delay).sum();
+        let image = &self.loaded.image;
+        let count = image.frame_count();
         if count < 2 {
             return (0, None);
         }
+        // Some files say that a picture takes no time.
+        let delay = |frame| Duration::from(image.delay(frame)).max(Duration::from_millis(10));
+        let whole: Duration = (0..count).map(delay).sum();
         let mut at = Duration::from_nanos((self.since.elapsed().as_nanos() % whole.as_nanos()) as u64);
         for frame in 0..count {
             if at < delay(frame) {
@@ -58,6 +76,13 @@ pub enum Load {
     Ready(Picture),
 }
 
+/// To drop one that loads ends its work.
+enum Entry {
+    Loading { _work: Task<()> },
+    Failed,
+    Ready(Arc<Loaded>),
+}
+
 struct Placed {
     picture: Picture,
     bounds: Bounds<Pixels>,
@@ -66,8 +91,9 @@ struct Placed {
 
 #[derive(Default)]
 struct State {
-    /// By file, the last one used at the end. A file with no picture failed.
-    files: Vec<(SharedString, Option<Arc<RenderImage>>)>,
+    files: HashMap<SharedString, Entry>,
+    /// The pictures that left with the last change, for an app that goes back and forth between two.
+    left: HashMap<SharedString, Entry>,
     /// What each place shows, also while its next file loads.
     places: HashMap<u64, Picture>,
     placed: Vec<Placed>,
@@ -83,33 +109,32 @@ impl Images {
         collect(root, &mut nodes);
         let mut state = self.0.borrow_mut();
         state.placed.clear();
-        let mut before = std::mem::take(&mut state.files);
+        let mut gone = std::mem::take(&mut state.files);
         for file in nodes.iter().map(|node| &node.texts[0]) {
-            if state.files.iter().any(|(name, _)| name == file) {
+            if state.files.contains_key(file) {
                 continue;
             }
-            before.retain(|(name, _)| name != file);
-            let Some(loaded) = window.use_asset::<ImgResourceLoader>(&resource(file), cx) else { continue };
-            state.files.push((file.clone(), loaded.ok().filter(|image| image.frame_count() > 0)));
+            let known = gone.remove(file).or_else(|| state.left.remove(file));
+            state.files.insert(file.clone(), known.unwrap_or_else(|| start(file.clone(), cx)));
         }
-        for (file, image) in before.drain(..before.len().saturating_sub(KEPT)) {
-            cx.remove_asset::<ImgResourceLoader>(&resource(&file));
-            if let Some(image) = image {
-                cx.drop_image(image, Some(window));
+        gone.retain(|_, entry| matches!(entry, Entry::Ready(_)));
+        if !gone.is_empty() {
+            for entry in std::mem::replace(&mut state.left, gone).into_values() {
+                if let Entry::Ready(loaded) = entry {
+                    cx.drop_image(loaded.image.clone(), Some(window));
+                }
             }
         }
-        before.append(&mut state.files);
-        state.files = before;
 
         let mut last = std::mem::take(&mut state.places);
         for node in nodes {
             let shown = last.remove(&node.place);
-            let picture = match state.files.iter().find(|(name, _)| *name == node.texts[0]) {
-                Some((_, None)) => None,
-                Some((_, Some(image))) => shown
-                    .filter(|picture| Arc::ptr_eq(&picture.image, image))
-                    .or_else(|| Some(Picture { image: image.clone(), since: Instant::now() })),
-                None => shown,
+            let picture = match &state.files[&node.texts[0]] {
+                Entry::Failed => None,
+                Entry::Loading { .. } => shown,
+                Entry::Ready(loaded) => shown
+                    .filter(|picture| Arc::ptr_eq(&picture.loaded, loaded))
+                    .or_else(|| Some(Picture { loaded: loaded.clone(), since: Instant::now() })),
             };
             if let Some(picture) = picture {
                 state.places.insert(node.place, picture);
@@ -121,25 +146,108 @@ impl Images {
         let state = self.0.borrow();
         match state.places.get(&node.place) {
             Some(picture) => Load::Ready(picture.clone()),
-            None if state.files.iter().any(|(name, _)| *name == node.texts[0]) => Load::Failed,
+            None if matches!(state.files.get(&node.texts[0]), Some(Entry::Failed)) => Load::Failed,
             None => Load::Waiting,
         }
+    }
+
+    fn finish(&self, file: SharedString, loaded: Option<Loaded>) {
+        let entry = loaded.map_or(Entry::Failed, |loaded| Entry::Ready(Arc::new(loaded)));
+        self.0.borrow_mut().files.insert(file, entry);
     }
 
     /// Gives how long the pictures that it paints stay.
     fn paint(&self, window: &mut Window) -> Option<Duration> {
         let mut next: Option<Duration> = None;
         for Placed { picture, bounds, mask } in &self.0.borrow().placed {
+            if bounds.intersect(&mask.bounds).is_empty() {
+                continue;
+            }
             let (frame, stays) = picture.frame();
             next = next.into_iter().chain(stays).min();
-            let corners = Corners::all(CORNER);
             window.with_content_mask(Some(*mask), |window| {
-                // Only a picture larger than the GPU takes fails, and its place stays empty.
-                let _ = window.paint_image(*bounds, *bounds, corners, picture.image.clone(), frame, false);
+                // It fails when the GPU has no memory left, and then its place stays empty.
+                let image = picture.loaded.image.clone();
+                let _ = window.paint_image(*bounds, *bounds, Corners::default(), image, frame, false);
             });
         }
         next
     }
+}
+
+fn start(file: SharedString, cx: &mut Context<View>) -> Entry {
+    let (renderer, path) = (cx.svg_renderer(), file.clone());
+    let work =
+        cx.background_spawn(async move { read(Path::new(path.as_ref())).and_then(|bytes| decode(bytes, renderer)) });
+    let work = cx.spawn(async move |view, cx| {
+        let loaded = work.await;
+        // The window is gone when this fails.
+        let _ = view.update(cx, |view, cx| {
+            view.images.finish(file, loaded);
+            cx.notify();
+        });
+    });
+    Entry::Loading { _work: work }
+}
+
+/// A pipe or a device could give bytes for ever, or none.
+fn read(path: &Path) -> Option<Vec<u8>> {
+    if !path.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    File::open(path).ok()?.take(LARGEST_FILE + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= LARGEST_FILE).then_some(bytes)
+}
+
+fn decode(bytes: Vec<u8>, renderer: SvgRenderer) -> Option<Loaded> {
+    let frames = match image::guess_format(&bytes) {
+        Ok(ImageFormat::Gif) => animation(GifDecoder::new(Cursor::new(&bytes)).ok()?)?,
+        Ok(ImageFormat::WebP) => {
+            let decoder = WebPDecoder::new(Cursor::new(&bytes)).ok()?;
+            if decoder.has_animation() { animation(decoder)? } else { vec![still(decoder)?] }
+        }
+        Ok(format) => vec![still(ImageReader::with_format(Cursor::new(&bytes), format).into_decoder().ok()?)?],
+        Err(_) => {
+            let image = renderer.render_single_frame(&bytes, 1.0).ok()?;
+            let size = image.size(0).map(|side| px(side.0 as f32 / SMOOTH_SVG_SCALE_FACTOR));
+            return Some(Loaded { image, size, svg: Some(bytes) });
+        }
+    };
+    let image = Arc::new(RenderImage::new(frames));
+    let size = image.size(0).map(|side| px(side.0 as f32));
+    Some(Loaded { image, size, svg: None })
+}
+
+fn still(mut decoder: impl ImageDecoder) -> Option<Frame> {
+    fits(decoder.dimensions(), 1)?;
+    let orientation = decoder.orientation().ok()?;
+    let mut image = DynamicImage::from_decoder(decoder).ok()?;
+    image.apply_orientation(orientation);
+    Some(blue_first(Frame::new(image.into_rgba8())))
+}
+
+fn animation<'a>(decoder: impl ImageDecoder + AnimationDecoder<'a>) -> Option<Vec<Frame>> {
+    let dimensions = decoder.dimensions();
+    let mut frames = Vec::new();
+    fits(dimensions, 1)?;
+    // A file that is cut short moves as far as it goes.
+    for frame in decoder.into_frames().map_while(Result::ok) {
+        frames.push(blue_first(frame));
+        fits(dimensions, frames.len() as u64)?;
+    }
+    (!frames.is_empty()).then_some(frames)
+}
+
+fn fits((width, height): (u32, u32), count: u64) -> Option<()> {
+    let bytes = u64::from(width) * u64::from(height) * 4 * count;
+    (width.max(height) <= LONGEST_SIDE && bytes <= LARGEST_DECODED).then_some(())
+}
+
+/// The order of the colors that GPUI takes.
+fn blue_first(mut frame: Frame) -> Frame {
+    frame.buffer_mut().as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
+    frame
 }
 
 /// The room of a picture, which stands whole in the middle of it.
@@ -160,10 +268,6 @@ fn collect<'a>(node: &'a Node, found: &mut Vec<&'a Node>) {
         found.push(node);
     }
     node.children.iter().for_each(|child| collect(child, found));
-}
-
-fn resource(file: &SharedString) -> Resource {
-    Resource::Path(PathBuf::from(file.as_ref()).into())
 }
 
 pub struct Stage {
@@ -204,5 +308,18 @@ impl Render for Stage {
         };
         let tree = self.view.clone().cached(StyleRefinement::default().size_full());
         div().size_full().relative().child(tree).child(canvas(|_, _, _| (), paint).absolute().size_full())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_a_device_and_what_is_too_large() {
+        assert!(read(Path::new("/dev/zero")).is_none());
+        assert!(fits((8192, 8192), 1).is_some());
+        assert!(fits((8193, 1), 1).is_none());
+        assert!(fits((4096, 4096), 5).is_none());
     }
 }

@@ -2126,6 +2126,7 @@ dependencies = [
  "agentica-native",
  "gpui",
  "gpui_platform",
+ "image",
 ]
 
 [[package]]

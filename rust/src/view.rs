@@ -31,7 +31,7 @@ pub struct View {
     picture: Option<Picture>,
     held: HashMap<u64, Held>,
     dragged: Option<u64>,
-    images: Images,
+    pub images: Images,
 }
 
 /// A widget of the tree that is on the screen, for its events.
@@ -81,8 +81,7 @@ impl Render for View {
         self.images.load(&root, window, cx);
         let painter = Painter { view: self, theme, version, entity: cx.entity() };
         let fills = root.fills || matches!(root.kind, Kind::Col | Kind::Scroll | Kind::Web);
-        let widget = painter.widget(&root).min_h_0();
-        page.flex().flex_col().child(if fills { widget.flex_1() } else { widget })
+        page.flex().flex_col().child(if fills { painter.filled(&root) } else { painter.widget(&root).min_h_0() })
     }
 }
 
@@ -163,11 +162,7 @@ impl Painter<'_> {
     /// Each one with the whole width.
     fn column(&self, node: &Node) -> Vec<Stateful<Div>> {
         let part = |child: &Node| match child.kind {
-            Kind::Image if child.fills => {
-                let shell = div().id(ElementId::Integer(child.place)).min_w_0();
-                self.image(shell, child, true).flex_1().min_h_0()
-            }
-            _ if child.fills => self.widget(child).flex_1().min_h_0(),
+            _ if child.fills => self.filled(child),
             Kind::Web => self.widget(child).flex_1().min_h_0(),
             _ => self.widget(child).flex_none(),
         };
@@ -193,7 +188,7 @@ impl Painter<'_> {
             true => (item.bg(theme.accent).text_color(theme.on_accent), theme.accent_hover),
             false => (item, theme.hover),
         };
-        self.presses(item.truncate().child(node.texts[0].clone()), node, over)
+        self.presses(item.truncate().child(node.texts[0].replace(['\n', '\r'], " ")), node, over)
     }
 
     /// With `bounded` its height is the one of its room; if not, it follows from its width.
@@ -201,11 +196,20 @@ impl Painter<'_> {
         match self.view.images.get(node) {
             Load::Waiting => shell,
             Load::Failed => {
-                let name = Path::new(node.texts[0].as_ref()).file_name().unwrap_or_default().to_string_lossy();
-                self.missing(shell, format!("This picture cannot be shown: {name}"))
+                let (file, label) = (Path::new(node.texts[0].as_ref()), &node.texts[1]);
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                self.missing(
+                    shell,
+                    match label.is_empty() {
+                        true => format!("This picture cannot be shown: {name}").into(),
+                        false => label.clone(),
+                    },
+                )
             }
             Load::Ready(picture) => {
                 let size = picture.size();
+                let label = &node.texts[1];
+                let shell = shell.when(!label.is_empty(), |shell| shell.role(Role::Image).aria_label(label.clone()));
                 let room = room(picture, self.view.images.clone());
                 if bounded {
                     return shell.child(room);
@@ -214,6 +218,15 @@ impl Painter<'_> {
                 shell.flex().justify_center().child(frame.child(room))
             }
         }
+    }
+
+    /// One that takes the height that is left.
+    fn filled(&self, node: &Node) -> Stateful<Div> {
+        let widget = match node.kind {
+            Kind::Image => self.image(div().id(ElementId::Integer(node.place)).min_w_0(), node, true),
+            _ => self.widget(node),
+        };
+        widget.flex_1().min_h_0()
     }
 
     fn text(&self, shell: Stateful<Div>, node: &Node) -> Stateful<Div> {
@@ -257,18 +270,19 @@ impl Painter<'_> {
 
     /// Round and with no border; the strong one is the larger one.
     fn icon_button(&self, shell: Stateful<Div>, node: &Node) -> Stateful<Div> {
-        let (file, label) = (&node.texts[0], &node.texts[1]);
-        // The pictures say if the file can be read, and an SVG is painted here in one color.
-        if matches!(self.view.images.get(node), Load::Failed) || !file.ends_with(".svg") {
-            return self.button(shell, node, label);
-        }
+        let label = &node.texts[1];
+        let icon = match self.view.images.get(node) {
+            Load::Waiting => None,
+            Load::Ready(picture) if picture.svg().is_some() => picture.svg().map(|bytes| svg().data(bytes)),
+            Load::Ready(_) | Load::Failed => return self.button(shell, node, label),
+        };
         let theme = self.theme;
         let (shell, color, over, side) = match node.strong {
             true => (shell.bg(theme.accent), theme.on_accent, theme.accent_hover, px(48.0)),
             false => (shell, theme.text, theme.hover, px(40.0)),
         };
-        let icon = svg().external_path(file.clone()).size(side * 0.56).text_color(color);
-        let button = shell.flex_none().size(side).rounded_full().flex().items_center().justify_center().child(icon);
+        let icon = icon.map(|icon| icon.size(side * 0.56).text_color(color));
+        let button = shell.flex_none().size(side).rounded_full().flex().items_center().justify_center().children(icon);
         self.presses(button.role(Role::Button).aria_label(label.clone()), node, over)
     }
 

@@ -56,8 +56,8 @@ const KINDS: [Kind; 16] = [
 impl Kind {
     fn texts(self) -> usize {
         match self {
-            Kind::Scroll | Kind::Text | Kind::Button | Kind::Toggle | Kind::Checkbox | Kind::Image => 1,
-            Kind::Web | Kind::IconButton => 2,
+            Kind::Scroll | Kind::Text | Kind::Button | Kind::Toggle | Kind::Checkbox => 1,
+            Kind::Web | Kind::Image | Kind::IconButton => 2,
             Kind::Field => 3,
             Kind::Row | Kind::Col | Kind::Box | Kind::Spacer | Kind::Choice | Kind::Slider | Kind::Progress => 0,
         }
