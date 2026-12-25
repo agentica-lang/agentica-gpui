@@ -3,21 +3,25 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::{Cursor, Read};
+use std::os::unix::fs::OpenOptionsExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AppContext, Bounds, ContentMask, Context, Corners, Entity, Pixels, Render, RenderImage, SMOOTH_SVG_SCALE_FACTOR,
-    SharedString, Size, StyleRefinement, SvgRenderer, Task, Window, canvas, div, point, prelude::*, px, size,
+    AppContext, Bounds, ContentMask, Context, Corners, Entity, Pixels, Render, RenderImage, SharedString, Size,
+    StyleRefinement, SvgRenderer, Task, Window, canvas, div, point, prelude::*, px, size,
 };
-use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
-use image::{AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader};
+use image::codecs::{gif::GifDecoder, jpeg::JpegDecoder, png::PngDecoder, webp::WebPDecoder};
+use image::metadata::Orientation;
+use image::{AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, Limits};
 
 use crate::link::{Link, Picture as Tree};
+use crate::svg;
 use crate::tree::{Kind, Node};
 use crate::view::View;
 
@@ -26,10 +30,12 @@ const LARGEST_FILE: u64 = 128 << 20;
 const LARGEST_DECODED: u64 = 256 << 20;
 /// The side of the largest texture that every GPU takes.
 const LONGEST_SIDE: u32 = 8192;
+const MOST_FRAMES: usize = 2000;
 
 struct Loaded {
     image: Arc<RenderImage>,
     size: Size<Pixels>,
+    /// An SVG that is small enough to be an icon.
     svg: Option<Vec<u8>>,
 }
 
@@ -44,7 +50,7 @@ impl Picture {
         self.loaded.size
     }
 
-    /// The file itself, when it is an SVG.
+    /// The file itself, when it can be an icon.
     pub fn svg(&self) -> Option<&[u8]> {
         self.loaded.svg.as_deref()
     }
@@ -56,8 +62,11 @@ impl Picture {
         if count < 2 {
             return (0, None);
         }
-        // Some files say that a picture takes no time.
-        let delay = |frame| Duration::from(image.delay(frame)).max(Duration::from_millis(10));
+        // As browsers do with files that say that a picture takes almost no time.
+        let delay = |frame| match Duration::from(image.delay(frame)) {
+            delay if delay <= Duration::from_millis(10) => Duration::from_millis(100),
+            delay => delay,
+        };
         let whole: Duration = (0..count).map(delay).sum();
         let mut at = Duration::from_nanos((self.since.elapsed().as_nanos() % whole.as_nanos()) as u64);
         for frame in 0..count {
@@ -76,9 +85,9 @@ pub enum Load {
     Ready(Picture),
 }
 
-/// To drop one that loads ends its work.
+/// To drop one that loads ends its work, a file or a picture of an animation later.
 enum Entry {
-    Loading { _work: Task<()> },
+    Loading { _work: Task<()>, _wanted: Arc<()> },
     Failed,
     Ready(Arc<Loaded>),
 }
@@ -176,9 +185,9 @@ impl Images {
 }
 
 fn start(file: SharedString, cx: &mut Context<View>) -> Entry {
-    let (renderer, path) = (cx.svg_renderer(), file.clone());
-    let work =
-        cx.background_spawn(async move { read(Path::new(path.as_ref())).and_then(|bytes| decode(bytes, renderer)) });
+    let (renderer, path, wanted) = (cx.svg_renderer(), file.clone(), Arc::new(()));
+    let still_wanted = Arc::downgrade(&wanted);
+    let work = cx.background_spawn(async move { decode(read(Path::new(path.as_ref()))?, &renderer, &still_wanted) });
     let work = cx.spawn(async move |view, cx| {
         let loaded = work.await;
         // The window is gone when this fails.
@@ -187,31 +196,43 @@ fn start(file: SharedString, cx: &mut Context<View>) -> Entry {
             cx.notify();
         });
     });
-    Entry::Loading { _work: work }
+    Entry::Loading { _work: work, _wanted: wanted }
 }
 
-/// A pipe or a device could give bytes for ever, or none.
 fn read(path: &Path) -> Option<Vec<u8>> {
-    if !path.metadata().ok()?.is_file() {
+    // A pipe with no writer would hold the open for ever, and a device could give bytes for ever.
+    let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
         return None;
     }
     let mut bytes = Vec::new();
-    File::open(path).ok()?.take(LARGEST_FILE + 1).read_to_end(&mut bytes).ok()?;
+    file.take(LARGEST_FILE + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= LARGEST_FILE).then_some(bytes)
 }
 
-fn decode(bytes: Vec<u8>, renderer: SvgRenderer) -> Option<Loaded> {
+/// A decoder can panic on a file that is made for it, and that would end the thread.
+fn decode(bytes: Vec<u8>, renderer: &SvgRenderer, wanted: &Weak<()>) -> Option<Loaded> {
+    catch_unwind(AssertUnwindSafe(|| decoded(bytes, renderer, wanted))).ok().flatten()
+}
+
+fn decoded(bytes: Vec<u8>, renderer: &SvgRenderer, wanted: &Weak<()>) -> Option<Loaded> {
+    wanted.upgrade()?;
+    let data = Cursor::new(&bytes);
     let frames = match image::guess_format(&bytes) {
-        Ok(ImageFormat::Gif) => animation(GifDecoder::new(Cursor::new(&bytes)).ok()?)?,
+        Ok(ImageFormat::Gif) => animation(GifDecoder::new(data).ok()?, wanted)?,
         Ok(ImageFormat::WebP) => {
-            let decoder = WebPDecoder::new(Cursor::new(&bytes)).ok()?;
-            if decoder.has_animation() { animation(decoder)? } else { vec![still(decoder)?] }
+            let decoder = WebPDecoder::new(data).ok()?;
+            // Its orientation is left out: the length that the file gives for it has no limit.
+            if decoder.has_animation() { animation(decoder, wanted)? } else { vec![still(decoder, false)?] }
         }
-        Ok(format) => vec![still(ImageReader::with_format(Cursor::new(&bytes), format).into_decoder().ok()?)?],
+        Ok(ImageFormat::Png) => vec![still(PngDecoder::with_limits(data, limits()).ok()?, true)?],
+        Ok(ImageFormat::Jpeg) => vec![still(JpegDecoder::new(data).ok()?, true)?],
+        Ok(_) => return None,
         Err(_) => {
+            let size = svg::size_of(&bytes)?;
             let image = renderer.render_single_frame(&bytes, 1.0).ok()?;
-            let size = image.size(0).map(|side| px(side.0 as f32 / SMOOTH_SVG_SCALE_FACTOR));
-            return Some(Loaded { image, size, svg: Some(bytes) });
+            let svg = (bytes.len() <= svg::LARGEST_ICON).then_some(bytes);
+            return Some(Loaded { image, size, svg });
         }
     };
     let image = Arc::new(RenderImage::new(frames));
@@ -219,29 +240,51 @@ fn decode(bytes: Vec<u8>, renderer: SvgRenderer) -> Option<Loaded> {
     Some(Loaded { image, size, svg: None })
 }
 
-fn still(mut decoder: impl ImageDecoder) -> Option<Frame> {
+fn limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(LONGEST_SIDE);
+    limits.max_image_height = Some(LONGEST_SIDE);
+    limits.max_alloc = Some(LARGEST_DECODED);
+    limits
+}
+
+fn still(mut decoder: impl ImageDecoder, turns: bool) -> Option<Frame> {
     fits(decoder.dimensions(), 1)?;
-    let orientation = decoder.orientation().ok()?;
+    // More than 4 bytes a pixel in some files.
+    if decoder.total_bytes() > LARGEST_DECODED {
+        return None;
+    }
+    decoder.set_limits(limits()).ok()?;
+    let orientation = if turns { decoder.orientation().ok()? } else { Orientation::NoTransforms };
     let mut image = DynamicImage::from_decoder(decoder).ok()?;
     image.apply_orientation(orientation);
     Some(blue_first(Frame::new(image.into_rgba8())))
 }
 
-fn animation<'a>(decoder: impl ImageDecoder + AnimationDecoder<'a>) -> Option<Vec<Frame>> {
+fn animation<'a>(mut decoder: impl ImageDecoder + AnimationDecoder<'a>, wanted: &Weak<()>) -> Option<Vec<Frame>> {
     let dimensions = decoder.dimensions();
     let mut frames = Vec::new();
     fits(dimensions, 1)?;
+    // A picture of a GIF has a size of its own, and only these limits look at it.
+    let mut limits = limits();
+    (limits.max_image_width, limits.max_image_height) = (Some(dimensions.0), Some(dimensions.1));
+    decoder.set_limits(limits).ok()?;
     // A file that is cut short moves as far as it goes.
     for frame in decoder.into_frames().map_while(Result::ok) {
+        wanted.upgrade()?;
         frames.push(blue_first(frame));
         fits(dimensions, frames.len() as u64)?;
+        if frames.len() > MOST_FRAMES {
+            return None;
+        }
     }
     (!frames.is_empty()).then_some(frames)
 }
 
-fn fits((width, height): (u32, u32), count: u64) -> Option<()> {
+pub(crate) fn fits((width, height): (u32, u32), count: u64) -> Option<()> {
     let bytes = u64::from(width) * u64::from(height) * 4 * count;
-    (width.max(height) <= LONGEST_SIDE && bytes <= LARGEST_DECODED).then_some(())
+    let sides = 1..=LONGEST_SIDE;
+    (sides.contains(&width) && sides.contains(&height) && bytes <= LARGEST_DECODED).then_some(())
 }
 
 /// The order of the colors that GPUI takes.
@@ -313,13 +356,118 @@ impl Render for Stage {
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+    use std::sync::mpsc::channel;
+
     use super::*;
 
+    /// Fails when the work does not end.
+    fn soon<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        let (done, wait) = channel();
+        std::thread::spawn(move || done.send(work()));
+        wait.recv_timeout(Duration::from_secs(20)).expect("no end")
+    }
+
+    fn size_of(bytes: impl Into<Vec<u8>>) -> Option<(f32, f32)> {
+        let (bytes, wanted) = (bytes.into(), Arc::new(()));
+        let loaded = soon(move || decode(bytes, &SvgRenderer::new(Arc::new(())), &Arc::downgrade(&wanted)))?;
+        Some((loaded.size.width.into(), loaded.size.height.into()))
+    }
+
+    /// A pipe that nobody writes to.
+    fn pipe(name: &str) -> String {
+        let path = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        assert!(Command::new("mkfifo").arg(&path).status().unwrap().success());
+        path.to_str().unwrap().to_string()
+    }
+
+    /// One picture on a screen of 10x10.
+    fn gif(width: u16, height: u16) -> Vec<u8> {
+        let mut bytes = b"GIF89a\x0a\0\x0a\0\x80\0\0\0\0\0\xff\0\0\x2c\0\0\0\0".to_vec();
+        bytes.extend(width.to_le_bytes().into_iter().chain(height.to_le_bytes()));
+        bytes.extend([0, 2]);
+        // Codes of 3 bits: a clear and two pixels, over and over, and the end.
+        let pairs = (usize::from(width) * usize::from(height)).div_ceil(2);
+        let codes = (0..pairs).flat_map(|_| [4_u8, 0, 0]).chain([5]);
+        let bits: Vec<u8> = codes.flat_map(|code| [code & 1, code >> 1 & 1, code >> 2]).collect();
+        let data: Vec<u8> =
+            bits.chunks(8).map(|bits| bits.iter().rev().fold(0, |byte, bit| byte << 1 | bit)).collect();
+        for block in data.chunks(255) {
+            bytes.push(block.len() as u8);
+            bytes.extend(block);
+        }
+        bytes.extend([0, 0x3b]);
+        bytes
+    }
+
     #[test]
-    fn refuses_a_device_and_what_is_too_large() {
-        assert!(read(Path::new("/dev/zero")).is_none());
+    fn a_pipe_is_no_picture() {
+        let path = pipe("read");
+        let file = path.clone();
+        assert!(soon(move || read(Path::new(&file))).is_none());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_picture_of_a_gif_has_a_limit_of_its_own() {
+        assert_eq!(size_of(gif(10, 10)), Some((10.0, 10.0)));
+        assert_eq!(size_of(gif(11, 1)), None);
+    }
+
+    #[test]
+    fn a_decoder_that_panics_gives_no_picture() {
+        let vp8 = [
+            0x70, 0x01, 0x00, 0x9d, 0x01, 0x2a, 0x10, 0x00, 0x10, 0x00, 0x09, 0x00, 0xac, 0x25, 0xa0, 0x02, 0x74,
+            0x01, 0x40, 0x00, 0x00, 0xfe, 0xe2, 0xe0, 0xb5, 0xc5, 0xcd, 0x91, 0x14, 0x7f, 0xf0, 0x41, 0x7f, 0x43,
+            0x9f, 0xd6, 0xde, 0x20, 0x00, 0x00,
+        ];
+        let chunk = |name: &[u8], data: &[u8]| [name, &(data.len() as u32).to_le_bytes(), data].concat();
+        // It says 1x1, with one byte of alpha, and the picture in it is 16x16.
+        let picture = [&[0; 16][..], &chunk(b"ALPH", &[0, 255]), &chunk(b"VP8 ", &vp8)].concat();
+        let extended = chunk(b"VP8X", &[0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let body = [b"WEBP", &extended[..], &chunk(b"ANIM", &[0; 6]), &chunk(b"ANMF", &picture)].concat();
+        assert_eq!(size_of(chunk(b"RIFF", &body)), None);
+    }
+
+    #[test]
+    fn draws_only_plain_shapes_of_an_svg() {
+        let svg = |inside: &str| {
+            let names = r#"xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg""#;
+            size_of(format!(r#"<svg {names} width="40" height="20">{inside}</svg>"#))
+        };
+        let plain = r#"<defs><style>path{fill:red}</style></defs><g opacity=".5"><path d="M0 0h40v20z"/></g>"#;
+        assert_eq!(svg(plain), Some((40.0, 20.0)));
+
+        let path = pipe("svg");
+        assert_eq!(svg(&format!(r#"<image href="{path}" width="9" height="9"/>"#)), None);
+        assert_eq!(svg(&format!(r#"<s:image href="{path}" width="9" height="9"/>"#)), None);
+        assert_eq!(svg(&format!(r#"<filter id="f"><feImage href="{path}"/></filter>"#)), None);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(svg(r##"<g id="a"><path d="M0 0h9v9z"/></g><use href="#a"/>"##), None);
+        // The stack of a thread has to hold these, also when they are drawn.
+        let deep =
+            |count| format!("{}{}", r#"<g opacity=".5"><path d="M0 0h9v9z"/>"#.repeat(count), "</g>".repeat(count));
+        assert_eq!(svg(&deep(1000)), Some((40.0, 20.0)));
+        assert_eq!(svg(&deep(20_000)), None);
+        assert_eq!(size_of(r#"<!DOCTYPE svg [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>"#), None);
+        assert_eq!(size_of([0x1f, 0x8b, 8, 0]), None);
+
+        let large = |inside: &str| {
+            size_of(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="4000">{inside}</svg>"#))
+        };
+        let nested = |depth| {
+            let shape = r#"<path d="M0 0h4000v4000z"/>"#;
+            format!("{}{shape}{shape}{}", r#"<g opacity=".5">"#.repeat(depth), "</g>".repeat(depth))
+        };
+        assert_eq!(large(&nested(0)), Some((4000.0, 4000.0)));
+        assert_eq!(large(&nested(200)), None);
+    }
+
+    #[test]
+    fn a_picture_has_two_sides_and_a_limit() {
         assert!(fits((8192, 8192), 1).is_some());
         assert!(fits((8193, 1), 1).is_none());
+        assert!(fits((0, 9), 1).is_none());
         assert!(fits((4096, 4096), 5).is_none());
     }
 }

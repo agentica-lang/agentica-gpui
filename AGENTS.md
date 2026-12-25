@@ -14,6 +14,7 @@ rust/src/image.rs        loads the pictures and paints them over the tree, so th
 rust/src/theme.rs        the colors, light and dark
 rust/src/gpui_window_native.rs   made by native-gen from src/gpui.agc
 examples/counter.agc     the example of the README
+rust/src/svg.rs          which SVG files are safe to draw
 examples/player/         the music player: model.agc is pure, sound.agc and native/ are its sound (miniaudio), art/ its pictures
 test/test_window.py      real windows on a virtual display; test/display.py is its mouse and camera
 ```

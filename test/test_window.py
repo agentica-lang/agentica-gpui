@@ -287,11 +287,22 @@ class FlipsTest(WindowTest):
             pathlib.Path(folder.name, f"{n}.png").hardlink_to(first)
         save(b"\0\xff\0" * 2000 * 1000, 2000, pathlib.Path(folder.name, "200.png"))
         program = self.start("Flips", ROOT / "test/fixtures/flips.agc", folder.name, size=(400, 640))
-        middle = 3 * (100 * 400 + 200)
-        wait_for(lambda: program.display.pixels(400, 640)[middle:middle + 3] == b"\0\xff\0", "last picture")
-        status = pathlib.Path(f"/proc/{program.process.pid}/status").read_text()
-        # Some 370 MB, and 730 MB when those that left while they loaded are kept.
-        self.assertLess(int(re.search(r"VmRSS:\s+(\d+)", status)[1]), 500_000)
+        middle = 3 * (200 * 400 + 200)
+
+        def shows(color):
+            wait_for(lambda: program.display.pixels(400, 640)[middle:middle + 3] == color, "picture")
+            program.display.still(400, 640)
+
+        def memory():
+            status = pathlib.Path(f"/proc/{program.process.pid}/status").read_text()
+            return int(re.search(r"VmRSS:\s+(\d+)", status)[1])
+
+        shows(b"\xff\0\0")
+        before = memory()
+        program.display.click(200, 32)
+        shows(b"\0\xff\0")
+        # Some 50 of them are loaded, of 8 MB each.
+        self.assertLess(memory() - before, 200_000)
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
 

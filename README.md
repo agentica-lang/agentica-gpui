@@ -57,7 +57,10 @@ After three presses, closing the window prints `ok(3)`.
 
 A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row; with any other widget in the column they are common buttons, and the list goes back to its top when it changes from one to the other. A strong icon button is larger than a quiet one.
 
-It shows the pictures that GPUI reads: PNG, JPEG, WebP, GIF, SVG and others, and an animated WebP or GIF moves. A file is read once while it stays in the tree. All the pictures of an animation are in memory at once, 4 bytes a pixel: one that needs more than 256 MB, or a picture with a side over 8,192 pixels, is not shown.
+It shows PNG, JPEG, WebP, GIF and SVG files, and an animated WebP or GIF moves. A file is read once while it stays in the tree. All the pictures of an animation are in memory at once, 4 bytes a pixel. These are not shown:
+
+- One that needs more than 256 MB, has a side over 8,192 pixels, or has more than 2,000 pictures. While it is read it may take some times more.
+- An SVG that is compressed, larger than 1 MB, or that has anything but plain shapes: an image, `use`, text, a filter, a pattern, a marker, a mask or a clip path. It is drawn at twice its size, so its sides have half the limit, and one with very many large shapes is refused too. An icon is an SVG of 64 KB at most.
 
 It follows the light or dark theme of the system. A tree may be 200 nested widgets deep; a deeper one is an error.
 

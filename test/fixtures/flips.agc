@@ -1,4 +1,4 @@
-## Shows one picture after another, each before the last one is loaded, and stays at the last, for test/test_window.py.
+## Shows one picture after another, each before the last one is loaded, and stays at the last, after a press, for test/test_window.py.
 
 import Gpui from "../../src/gpui"
 import Ui from "pkg/ui/ui"
@@ -24,11 +24,11 @@ end
 private
 
 def view(folder: String, shown: Int) -> Node[Int]
-  Node.Col([Ui.text("Many pictures", Ui.Look.Title), Ui.image("#{folder}/#{shown}.png")])
+  Node.Col([Ui.button("Start", 1), Ui.image("#{folder}/#{shown}.png")])
 end
 
 def ticks(shown: Int) -> List[Ui.Sub[Int, Int]]
-  return [Ui.Sub.Tick(10, 1)] if shown < LAST
+  return [Ui.Sub.Tick(10, 1)] if shown > 0 and shown < LAST
 
   []
 end
