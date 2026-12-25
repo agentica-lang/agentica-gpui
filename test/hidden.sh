@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs a command on a virtual X display that is drawn in software: never on the desktop, the GPU or the speakers.
+set -eu
+drivers=
+for file in ${LAVAPIPE:-/usr/share/vulkan/icd.d/lvp_icd*.json}; do
+  if [ ! -f "$file" ]; then
+    echo "hidden.sh: no lavapipe driver at $file (Debian and Ubuntu: mesa-vulkan-drivers)" >&2
+    exit 1
+  fi
+  drivers=$drivers${drivers:+:}$file
+done
+
+runtime=$(mktemp -d)
+trap 'rm -r "$runtime"' EXIT
+unset WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS
+export XDG_RUNTIME_DIR="$runtime" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$runtime/none" PLAYER_SILENT=1
+export VK_DRIVER_FILES="$drivers" VK_ICD_FILENAMES="$drivers"
+export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+xvfb-run -a -s "-screen 0 1000x900x24 -noreset" "$@"

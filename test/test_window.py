@@ -1,0 +1,219 @@
+"""Real windows on a virtual display: run it with test/hidden.sh."""
+
+import math
+import os
+import pathlib
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import wave
+
+from display import Display, save, wait_for
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PICTURES = pathlib.Path(os.environ.get("PICTURES", tempfile.gettempdir()))
+EVENT = re.compile(r'event Event\.Widget\((\d+), (\d+), (\d+), (\d+), ""\)')
+DRAW = re.compile(r"draw ok\((\d+)\) same (true|false) heard (\d+)")
+
+
+class Program:
+    """An Agentica program with one window, and what it printed so far."""
+
+    def __init__(self, *args):
+        agentica = os.environ.get("AGENTICA", "agentica")
+        self.process = subprocess.Popen([agentica, *map(str, args)], stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True)
+        self.ended = False
+        self.lines = []
+        self.reader = threading.Thread(target=lambda: self.lines.extend(iter(self.process.stdout.readline, "")),
+                                       daemon=True)
+        self.reader.start()
+
+    def show(self, title, size):
+        self.display = Display()
+        self.window = wait_for(lambda: self.process.poll() is not None or self.display.window(title),
+                               f"window {title}", 60)
+        assert self.process.poll() is None, "the program ended with no window"
+        self.size = size
+        self.display.place(self.window, *size)
+        # The window comes before its first tree: an empty page has one color, and text has many.
+        wait_for(lambda: len(set(zip(*[iter(self.display.pixels(*size))] * 3))) > 8, "first tree")
+
+    def picture(self, name):
+        save(self.display.still(*self.size), self.size[0], PICTURES / f"{name}.png")
+
+    def last(self, pattern):
+        found = [tuple(match.groups()) for match in map(pattern.match, list(self.lines)) if match]
+        return found[-1] if found else None
+
+    def next(self, pattern, seen):
+        return wait_for(lambda: self.last(pattern) if self.last(pattern) != seen else None, f"line after {seen}")
+
+    def end(self):
+        code = self.process.wait(20)
+        self.ended = True
+        self.reader.join()
+        errors = self.process.stderr.read()
+        self.process.stdout.close()
+        self.process.stderr.close()
+        return code, errors
+
+    def stop(self):
+        if not self.ended:
+            self.process.kill()
+            sys.stderr.write(self.end()[1])
+
+
+class WindowTest(unittest.TestCase):
+    def start(self, title, *args, size):
+        program = Program(*args)
+        self.addCleanup(program.stop)
+        program.show(title, size)
+        return program
+
+
+def part(index):
+    """The middle of a part of fixtures/contract.agc, in a window 640 high."""
+    return 16 + 62 * index + 25
+
+
+class ContractTest(WindowTest):
+    def contract(self, *args):
+        program = self.start("Contract", ROOT / "test/fixtures/contract.agc", *args, size=(400, 640))
+        wait_for(lambda: program.last(DRAW), "first tree")
+        return program
+
+    def use(self, program, x, index):
+        """Clicks a part, and gives the version of the tree that was there, the event and the draw that answers it."""
+        program.display.still(*program.size)
+        shown, before = program.last(DRAW), program.last(EVENT)
+        program.display.click(x, part(index))
+        version, *event = program.next(EVENT, before)
+        self.assertEqual(version, shown[0])
+        return event, program.next(DRAW, shown)
+
+    def test_each_use_says_the_tree_the_widget_and_the_number_of_the_value(self):
+        program = self.contract()
+        program.picture("widgets")
+        self.assertEqual(program.last(DRAW), ("1", "false", "0"))
+        self.assertEqual(self.use(program, 200, 1), (["2", "0", "0"], ("2", "false", "0")))
+        self.assertEqual(self.use(program, 200, 3), (["4", "1", "1"], ("3", "false", "1")))
+        # The app refuses the value: an equal tree comes, and the box is empty again.
+        self.assertEqual(self.use(program, 24, 4), (["5", "2", "1"], ("4", "true", "2")))
+        self.assertEqual(self.use(program, 24, 4), (["5", "3", "1"], ("5", "true", "3")))
+        self.assertEqual(self.use(program, 340, 5), (["6", "4", "2"], ("6", "false", "4")))
+
+        said = program.last(EVENT)
+        for x, index in [(200, 0), (200, 2), (200, 7), (200, 8)]:
+            program.display.click(x, part(index))
+
+        # From the middle to past the end, in many small moves.
+        program.display.move(200, part(6))
+        program.display.button(True)
+        for x in range(200, 440, 3):
+            program.display.move(x, part(6) + 40)
+        wait_for(lambda: program.last(EVENT)[3] == "1000", "end of the slider")
+        program.display.button(False)
+        program.display.move(100, part(6))
+        version, number, serial, value = program.last(EVENT)
+        self.assertEqual((said[1], number), ("6", "7"))
+        wait_for(lambda: program.last(DRAW)[2] == serial, "answer to the last value")
+        events = [match.groups() for match in map(EVENT.match, program.lines) if match]
+        slid = [event for event in events if event[1] == "7"]
+        self.assertEqual([int(event[2]) for event in slid], list(range(5, 5 + len(slid))))
+        self.assertEqual(sorted(int(event[3]) for event in slid), [int(event[3]) for event in slid])
+        self.assertEqual({event[1] for event in events}, {"2", "4", "5", "6", "7"})
+        program.picture("widgets-used")
+
+        program.display.click(200, part(9))
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines[-1], "ended 1\n")
+        # The move after the release said nothing.
+        slid = [match.groups() for match in map(EVENT.match, program.lines) if match and match[2] == "7"]
+        self.assertEqual(slid[-1][3], "1000")
+
+    def test_no_click_is_lost_while_the_tree_changes(self):
+        program = self.contract()
+        for _ in range(60):
+            program.display.click(200, part(1))
+        program.display.click(200, part(9))
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines[-1], "ended 60\n")
+
+    def test_a_closed_window_ends_the_app_and_then_its_screen(self):
+        program = self.contract("wait")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines[-3:], ["event Event.Back\n", "ended 0\n", "gone the window is closed\n"])
+
+
+def tone(path, seconds):
+    with wave.open(str(path), "wb") as file:
+        file.setparams((1, 2, 8000, 0, "NONE", ""))
+        file.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(n / 4))) for n in range(8000 * seconds)))
+
+
+class PlayerTest(WindowTest):
+    def player(self, tracks):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        if tracks:
+            tone(pathlib.Path(folder.name, "tone"), 20)
+            pathlib.Path(folder.name, "0000 broken.mp3").write_text("not audio")
+        for name in tracks:
+            pathlib.Path(folder.name, name).hardlink_to(pathlib.Path(folder.name, "tone"))
+        return self.start("Player", ROOT / "examples/player/player.agc", folder.name, size=(480, 640))
+
+    def color(self, program, x, y):
+        at = 3 * (y * 480 + x)
+        return program.display.still(480, 640)[at:at + 3]
+
+    def test_plays_one_of_many_tracks_and_closes_meanwhile(self):
+        name = "Canción 🎵 with a name that does not fit in the window"
+        program = self.player([f"{n:04} {name}.wav" for n in range(1, 1001)])
+        quiet = self.color(program, 415, 270)
+        # The first track is no audio, and the next press plays another one.
+        program.display.click(240, 143)
+        program.display.click(437, 270)
+        program.display.move(240, 620)
+        wait_for(lambda: self.color(program, 415, 270) != quiet, "track that plays")
+        # The slider of the position moves by itself once the sound plays.
+        before = program.display.pixels(480, 120)
+        wait_for(lambda: program.display.pixels(480, 120) != before, "position")
+        program.picture("player")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+    def test_an_empty_folder(self):
+        program = self.player([])
+        program.display.click(240, 143)
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+
+class DeepTest(WindowTest):
+    def test_a_tree_at_the_depth_limit_draws(self):
+        program = self.start("Deep", ROOT / "test/fixtures/deep.agc", size=(400, 640))
+        program.picture("deep")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines, ["ok(0)\n"])
+
+
+class CounterTest(WindowTest):
+    def test_the_example_of_the_readme(self):
+        program = self.start("Counter", ROOT / "examples/counter.agc", size=(320, 160))
+        for _ in range(3):
+            program.display.click(70, 90)
+        program.picture("counter")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines, ["ok(3)\n"])
+
+
+if __name__ == "__main__":
+    unittest.main()

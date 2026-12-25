@@ -1,0 +1,21 @@
+version = 1
+
+[[package]]
+name = "elm-loop"
+git = "https://github.com/agentica-lang/packages"
+subdir = "elm-loop"
+tag = "elm-loop-0.1.0"
+commit = "259fda47df9f05632168ed8229a07c5252947258"
+hash = "sha256:beb9705c5190a8d7317d24d72f403cbd431fb8d981a24da79e9bd64e591c3b59"
+
+[[package]]
+name = "gpui"
+path = "../.."
+
+[[package]]
+name = "ui"
+git = "https://github.com/agentica-lang/packages"
+subdir = "ui"
+tag = "ui-0.1.0"
+commit = "975307a9d6a578b360478b91f1e41b5ecdcde71f"
+hash = "sha256:9b6bd6647abdce7a9e105d368c965cea3aa3a5be0c6dffce79d0cf52b736a21a"

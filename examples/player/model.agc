@@ -1,0 +1,95 @@
+## What the player shows and how a message changes it, with no window and no sound.
+
+import {Order, Status} from "sound"
+
+FORMATS = [".mp3", ".flac", ".wav"]
+
+struct Track
+  name: String
+  path: String
+end
+
+## `orders` wait for the sound, which does one list of them at a time: it is `busy` until `Msg.Heard` comes.
+struct Player
+  tracks: List[Track]
+  current: Int = -1
+  playing: Bool = false
+  position: Float = 0.0
+  length: Float = 0.0
+  volume: Float = 0.8
+  problem: String = ""
+  orders: List[Order] = []
+  busy: Bool = false
+end
+
+enum Msg
+  Pick(Int)
+  Toggle
+  Seek(Float)
+  Volume(Float)
+  Tick
+  Heard(Result[Status])
+end
+
+## The files of `names` that are audio, in the same order.
+def tracks(folder: String, names: List[String]) -> List[Track] = names.flat_map { |name| track(folder, name).to_a }
+
+def update(player: Player, msg: Msg) -> Player
+  case msg
+    Msg.Pick(index) -> picked(player, index)
+    Msg.Toggle ->
+      return picked(player, [player.current, 0].max.unwrap!) if player.current < 0 or player.problem != ""
+
+      asked(player.with(playing: not player.playing), [Order.Play(not player.playing)])
+    Msg.Seek(second) -> asked(player.with(position: second), [Order.Seek(second)])
+    Msg.Volume(share) -> asked(player.with(volume: share), [Order.Volume(share)])
+    Msg.Tick ->
+      return player if player.busy
+
+      asked(player, [Order.Look])
+    Msg.Heard(result) -> heard(player.with(busy: false), result)
+  end
+end
+
+private
+
+def track(folder: String, name: String) -> Optional[Track]
+  for format in FORMATS
+    if name.downcase.end_with?(format)
+      return some(Track(name: name.chars.take(name.size - format.size).join(""), path: "#{folder}/#{name}"))
+    end
+  end
+
+  none
+end
+
+def asked(player: Player, orders: List[Order]) -> Player = player.with(orders: player.orders + orders)
+
+def picked(player: Player, index: Int) -> Player
+  return player if index < 0 or index >= player.tracks.size
+
+  started = player.with(current: index, playing: true, position: 0.0, length: 0.0, problem: "")
+  asked(started, [Order.Start(player.tracks[index].path)])
+end
+
+# What the sound said is old when more orders wait for it.
+def heard(player: Player, result: Result[Status]) -> Player
+  case result
+    ok(status) if player.orders.empty? ->
+      now = player.with(position: status.position, length: status.length)
+      return now if not (status.ended and player.playing)
+      return picked(now, player.current + 1) if player.current + 1 < player.tracks.size
+
+      asked(now.with(playing: false, position: 0.0), [Order.Play(false), Order.Seek(0.0)])
+    ok(_) -> player
+    error(_) if player.orders.any? { |order| start?(order) } -> player
+    error(e) -> player.with(playing: false, problem: e.message)
+  end
+end
+
+def start?(order: Order) -> Bool
+  case order
+    Order.Start(_) -> true
+    _ -> false
+  end
+end
