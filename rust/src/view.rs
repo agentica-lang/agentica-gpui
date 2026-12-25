@@ -176,8 +176,8 @@ impl Painter<'_> {
         node.children.iter().map(part).collect()
     }
 
-    /// A column of buttons alone, or of rows that start with one, is a list to pick from. Only the rows that show are drawn, as a tree comes with each
-    /// message and a list may be long.
+    /// A column of buttons alone, or of rows that start with one, is a list to pick from. Only the rows that show are
+    /// drawn, as a tree comes with each message and a list may be long.
     fn list(&self, shell: Stateful<Div>, buttons: &[Node]) -> Stateful<Div> {
         let (rows, entity, theme, version) = (buttons.to_vec(), self.entity.clone(), self.theme, self.version);
         let draw = move |range: Range<usize>, _: &mut Window, cx: &mut App| -> Vec<_> {
@@ -201,13 +201,19 @@ impl Painter<'_> {
             let shell = div().id(ElementId::Integer(part.place));
             match part.kind {
                 Kind::IconButton => self.icon(shell, part, px(24.0), color, icon_over),
-                _ => self.text(shell, part).text_color(color).flex_none(),
+                _ => self.text(shell, part).text_color(color).flex_none().max_w(relative(0.5)),
             }
         };
         let noted = rest.iter().any(|part| part.kind == Kind::Text);
         let label = self.name(name, over).when(noted, |label| label.text_color(color));
         let row = div().id(ElementId::Integer(node.place)).flex().items_center().gap_1().pr_1().rounded_md();
         let row = row.when(name.strong, |row| row.bg(theme.accent));
+        // The second press of a double click may meet the row that took the place of one that left.
+        let row = row.capture_any_mouse_down(|press, _, cx| {
+            if press.click_count > 1 {
+                cx.stop_propagation()
+            }
+        });
         row.child(label.flex_1().min_w_0()).children(rest.iter().map(part))
     }
 

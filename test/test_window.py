@@ -277,12 +277,14 @@ class PlayerTest(WindowTest):
         paths = [folder / name for name in ("1.wav", "2.wav", "3 ñ #.wav")]
         program.display.drop(program.window, 700, 300, [path.as_uri() for path in paths])
         self.moves(program, 505, 526, "position of the first track")
+        program.display.move(700, 620)
+        three = panel()
         program.display.drop(program.window, 700, 300, [paths[0].as_uri(), paths[0].as_uri()])
-        # The fifth row is there when its remove button takes something away.
+        wait_for(lambda: panel() != three, "two more tracks")
         changes(911, 94 + 4 * 35, "row that left")
         changes(911, 94, "first row that left")
         program.display.click(*keep)
-        wait_for(saved.exists, "list")
+        wait_for(lambda: saved.exists() and saved.read_text(), "list")
         self.assertEqual(saved.read_text(), "".join(f"{line}\n" for line in ["#EXTM3U", *paths[1:], paths[0]]))
 
         paths[2].unlink()
@@ -293,6 +295,43 @@ class PlayerTest(WindowTest):
         save(program.display.pixels(*self.SIZE), self.SIZE[0], PICTURES / "player-list.png")
         changes(*open_folder, "tracks of the folder")
         self.assertEqual([member for member, _ in portal.asked], ["OpenFile", "SaveFile", "OpenFile", "OpenFile"])
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+
+    def test_a_list_stays_where_it_was_scrolled_to(self):
+        folder = self.folder([f"{n:03}.wav" for n in range(1, 200)])
+        portal = Portal(folder, [(1, [])])
+        self.addCleanup(portal.close)
+        program = self.start("Player", self.PLAYER, folder, size=self.SIZE,
+                             env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": portal.address})
+
+        def lists():
+            line = 3 * self.SIZE[0]
+            pixels = program.display.pixels(*self.SIZE)
+            return b"".join(pixels[y * line + 3 * 480:(y + 1) * line] for y in range(80, 600))
+
+        def changes(before, what):
+            wait_for(lambda: lists() != before, what)
+
+        program.display.move(700, 300)
+        top = lists()
+        for _ in range(10):
+            program.display.click(700, 300, 5)
+        changes(top, "scroll")
+        program.display.still(*self.SIZE)
+        before = lists()
+        program.display.click(700, 300)
+        changes(before, "row that plays")
+        program.display.move(470, 620)
+        self.moves(program, 505, 526, "position that moves")
+        there = lists()
+        # A file that is no music brings the notice, and the dialog to save takes it away.
+        program.display.drop(program.window, 700, 300, [pathlib.Path(__file__).as_uri()])
+        program.display.move(470, 620)
+        changes(there, "notice")
+        program.display.click(877, 48)
+        program.display.move(470, 620)
+        wait_for(lambda: lists() == there, "the same rows")
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
 

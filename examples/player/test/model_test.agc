@@ -14,7 +14,7 @@ def test_a_drop_starts_an_empty_player_and_goes_to_the_end_of_another() -> Resul
   second = Model.update(done(first), Msg.Added(Found(tracks: Model.tracks(["/b.mp3"]), left_out: 2)))
   try Test.eq(second.orders, [])
   try Test.eq(second.tracks.map { |track| track.path }, ["/a.mp3", "/a.mp3", "/b.mp3"])
-  try Test.eq(second.notice, "2 left out: no MP3, FLAC or WAV file here")
+  try Test.eq(second.notice, "2 left out: not a music file that can be read here")
   # Nothing to open leaves the list as it was.
   same = Model.update(second, Msg.Opened(Found(left_out: 1)))
   try Test.eq([same.tracks.size, same.orders.size], [3, 0])
@@ -50,7 +50,19 @@ def test_passes_over_a_file_that_is_gone_and_says_why_when_it_is_pressed() -> Re
   try Test.eq(Model.before(passed), some(0))
   pressed = Model.update(done(Model.update(passed, Msg.Pick(1))), gone)
   try Test.eq(pressed.playing, false)
-  Test.eq(pressed.problem, "there is no file at /1")
+  try Test.eq(pressed.problem, "there is no file at /1")
+  # It is back when it plays.
+  back = Model.update(done(Model.update(pressed, Msg.Toggle)), heard(1.0, false))
+  try Test.eq(back.tracks[1].missing, false)
+  lost = player(1).with(tracks: [Track(name: "0", path: "/0", missing: true)])
+  Test.eq(Model.update(lost, Msg.Toggle).notice, "The files of this list are not there")
+end
+
+def test_asks_one_thing_at_a_time_and_saves_no_empty_list() -> Result[Void]
+  try Test.eq(Model.update(player(0), Msg.Save), player(0))
+  asking = Model.update(player(1), Msg.Save)
+  try Test.eq(asking.asking, true)
+  Test.eq(Model.update(Model.update(asking, Msg.Clear), Msg.Cancelled).asking, false)
 end
 
 def test_plays_each_track_after_the_other_and_stops_after_the_last() -> Result[Void]

@@ -64,14 +64,16 @@ def path(line: String, folder: String) -> Optional[String]
     end
   end
 
-  return none if line.include?("://") and not line.start_with?("/") and not line.start_with?(".")
   return some(line) if line.start_with?("/")
+  return none if line.start_with?("\\\\") or drive?(line)
+  return none if line.include?("://") and not line.start_with?(".")
   return some("#{folder}/#{without("./", line)}") if line.include?("/")
-  return none if line.start_with?("\\\\") or line.chars.drop(1).take(2).join("") == ":\\"
 
   # A relative path that Windows wrote.
   some("#{folder}/#{line.replace("\\", "/")}")
 end
+
+def drive?(line: String) -> Bool = [":\\", ":/"].include?(line.chars.drop(1).take(2).join(""))
 
 def line(path: String, folder: String) -> String
   # No other line can hold these.
@@ -84,7 +86,7 @@ def line(path: String, folder: String) -> String
   relative = without("#{folder}/", path)
   # These would read as a comment, an address or a path of Windows.
   return "./#{relative}" if relative.start_with?("#") or relative.include?(":") or relative.include?("\\")
-  return "./#{relative}" if relative.strip != relative
+  return "./#{relative}" if relative.strip != relative or relative.start_with?("/")
 
   relative
 end

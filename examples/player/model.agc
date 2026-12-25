@@ -114,6 +114,7 @@ def update(player: Player, msg: Msg) -> Player
     Msg.Pick(id) -> begun(player.with(notice: ""), index_of(player, id), 0.0)
     Msg.Remove(id) -> removed(player.with(notice: ""), index_of(player, id))
     Msg.Clear -> cleared(player)
+    Msg.Save if player.tracks.empty? -> player
     Msg.OpenFiles, Msg.OpenFolder, Msg.Save -> player.with(asking: true, notice: "")
     Msg.Dropped(_) -> player
     Msg.Cancelled -> player.with(asking: false)
@@ -174,7 +175,10 @@ def noticed(player: Player, found: Found) -> Player
   return player.with(notice: found.problem) if found.problem != ""
   return player.with(notice: "Too many files: the rest is left out") if found.cut
   return player.with(notice: "Folders that cannot be read: #{found.closed}") if found.closed > 0
-  return player.with(notice: "#{found.left_out} left out: no MP3, FLAC or WAV file here") if found.left_out > 0
+  if found.left_out > 0
+    return player.with(notice: "#{found.left_out} left out: not a music file that can be read here")
+  end
+
   return player.with(notice: "No MP3, FLAC or WAV file there") if found.tracks.empty?
 
   player.with(notice: "")
@@ -202,7 +206,8 @@ end
 # The first one from there that is not gone.
 def passed(player: Player, from: Int) -> Player
   index = playable(player, from)
-  return player if index < 0
+  return player if player.tracks.empty?
+  return player.with(notice: "The files of this list are not there") if index < 0
 
   begun(player, index, 0.0).with(passing: true)
 end
@@ -220,7 +225,7 @@ end
 def heard(player: Player, result: Result[Status]) -> Player
   case result
     ok(status) if player.orders.empty? and player.problem == "" ->
-      now = player.with(position: status.position, length: status.length)
+      now = marked(player, false).with(position: status.position, length: status.length)
       return now if not (status.ended and player.playing)
       return passed(now, player.current + 1) if playable(now, player.current + 1) >= 0
 
@@ -233,12 +238,18 @@ def heard(player: Player, result: Result[Status]) -> Player
 end
 
 def gone(player: Player) -> Player
-  index = player.current
-  track = player.tracks[index].with(missing: true)
-  marked = player.with(tracks: player.tracks.take(index) + [track] + player.tracks.drop(index + 1))
-  return passed(marked, index + 1) if player.passing and playable(marked, index + 1) >= 0
+  after = marked(player, true)
+  return passed(after, player.current + 1) if player.passing and playable(after, player.current + 1) >= 0
 
-  marked.with(playing: false, problem: "there is no file at #{track.path}")
+  after.with(playing: false, problem: "there is no file at #{player.tracks[player.current].path}")
+end
+
+def marked(player: Player, missing: Bool) -> Player
+  index = player.current
+  return player if index < 0 or player.tracks[index].missing == missing
+
+  track = player.tracks[index].with(missing: missing)
+  player.with(tracks: player.tracks.take(index) + [track] + player.tracks.drop(index + 1))
 end
 
 def start?(order: Order) -> Bool

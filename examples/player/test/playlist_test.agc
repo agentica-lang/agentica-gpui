@@ -7,7 +7,11 @@ def test_reads_back_what_it_writes() -> Result[Void]
     "e\r/f.mp3",
   ]
 
-  paths = names.map { |name| "/my music/#{name}" } + ["/other/g.mp3", "/my music/a b.mp3"]
+  paths = (
+    names.map { |name| "/my music/#{name}" } +
+    ["/other/g.mp3", "/:/h.mp3", "/my music//i.mp3", "/my music/a b.mp3"]
+  )
+
   text = Playlist.text(paths, "/my music")
   try Test.assert(text.start_with?("#EXTM3U\na b.mp3\n./#1 Canción.mp3\n"), text)
   try Test.eq(Playlist.parse(text, "/my music").paths, paths)
@@ -26,13 +30,14 @@ def test_reads_the_lists_of_other_programs() -> Result[Void]
     "https://example.com/five.mp3",
     "file://server/six.mp3",
     "C:\\Music\\seven.mp3",
+    "C:/Music/eight.mp3",
     "this.m3u8",
     "cover.jpg",
   ].join("\r\n")
 
   listed = Playlist.parse(text, "/lists")
   try Test.eq(listed.paths, ["/lists/album/one.mp3", "/lists/../two.FLAC", "/music/thé #.wav", "/four.mp3"])
-  Test.eq(listed.left_out, 5)
+  Test.eq(listed.left_out, 6)
 end
 
 def test_saves_a_list_and_opens_it_with_a_file_that_is_gone() -> Result[Void]
@@ -63,6 +68,30 @@ def test_saves_a_list_and_opens_it_with_a_file_that_is_gone() -> Result[Void]
   Test.assert(dropped.problem.start_with?("none.mp3 cannot be read: "), dropped.problem)
 end
 
+def test_a_save_touches_no_other_file() -> Result[Void]
+  folder = try Path.resolve("_build/saves")
+  _ = File.chmod(folder, 0o700)
+  try Path.remove(folder)
+  try Dir.mkdir("#{folder}/mine.m3u8.part")
+  try Dir.mkdir("#{folder}/folder.m3u8")
+  try File.write_text("#{folder}/mine.m3u8.part/a.mp3", "music")
+  paths = (0...10_000).to_a.map { |n|
+    "/a folder with a long name, as the ones of music often have, #{n}/an album with a name/and a long title too.mp3"
+  }
+
+  mine = try Disk.save("#{folder}/mine", paths)
+  try Test.eq(Disk.found([mine]).tracks.size, 10_000)
+  try Test.assert(not Disk.save("#{folder}/folder.m3u8", paths).ok?, "it saves over a folder")
+  try Test.eq(try Dir.list(folder), ["folder.m3u8", "mine.m3u8", "mine.m3u8.part"])
+  try Test.eq(try File.read_text("#{folder}/mine.m3u8.part/a.mp3"), "music")
+
+  try File.chmod(folder, 0o500)
+  again = Disk.save(mine, ["/b.mp3"])
+  try File.chmod(folder, 0o700)
+  # Root writes in that folder all the same.
+  Test.assert(again.ok? or Disk.found([mine]).tracks.size == 10_000, "the old list is gone")
+end
+
 def test_a_folder_gives_the_music_of_the_folders_in_it() -> Result[Void]
   folder = try Path.resolve("_build/music")
   closed = "#{folder}/Closed"
@@ -78,6 +107,9 @@ def test_a_folder_gives_the_music_of_the_folders_in_it() -> Result[Void]
   end
 
   try File.symlink("..", "#{folder}/A/loop")
+  # A link to a file is music, and one to a folder is not.
+  try File.symlink("../b.mp3", "#{folder}/Z/link.mp3")
+  try File.symlink("One", "#{folder}/Z/link.wav")
   try File.chmod(closed, 0o000)
   # Root reads that folder all the same.
   root = Dir.list(closed).ok?
@@ -85,7 +117,7 @@ def test_a_folder_gives_the_music_of_the_folders_in_it() -> Result[Void]
   one = Disk.opened("#{folder}/A/2.mp3")
   try File.chmod(closed, 0o700)
   ours = found.tracks.map { |track| track.path }.select { |path| not path.include?("/Closed/") }
-  sorted = ["b.mp3", "A/1.mp3", "A/2.mp3", "A/Live.mp3/1.wav", "Z/9.mp3", "Z/One/1.flac"]
+  sorted = ["b.mp3", "A/1.mp3", "A/2.mp3", "A/Live.mp3/1.wav", "Z/9.mp3", "Z/link.mp3", "Z/One/1.flac"]
   try Test.eq(ours, sorted.map { |name| "#{folder}/#{name}" })
   try Test.eq(found.closed == 0, root)
   # A file comes with those of its own folder.

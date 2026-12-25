@@ -60,7 +60,9 @@ def opened(path: String) -> Result[Player]
 
   found = Disk.opened(full)
   return error(found.problem) if found.problem != ""
-  return error("#{path} is not an MP3, FLAC or WAV file, nor a list") if found.left_out > 0 and found.tracks.empty?
+  if found.left_out > 0 and found.tracks.empty? and not Playlist.list?(full)
+    return error("#{path} is not an MP3, FLAC or WAV file, nor a list")
+  end
 
   ok(Model.opened(Player(), found, Playlist.music?(full)))
 end
@@ -81,11 +83,12 @@ end
 # The disk and the dialogs have commands of their own. The sound gets the orders of the model, one list at a time.
 def update(window: Gpui.Window, sound: Playback.Player, player: Player, msg: Msg) -> Ui.Step[Player, Msg]
   after = Model.update(player, msg)
+  asks = after.asking and not player.asking
   cmds: List[Ui.Cmd[Msg]] = []
   case msg
-    Msg.OpenFiles -> cmds = [Ui.Cmd.Run(-> { of_dialog(Gpui.choose_files(window)) })]
-    Msg.OpenFolder -> cmds = [Ui.Cmd.Run(-> { of_folder(Gpui.choose_folder(window)) })]
-    Msg.Save -> cmds = [Ui.Cmd.Run(-> { asked_to_save(window, player.tracks) })]
+    Msg.OpenFiles if asks -> cmds = [Ui.Cmd.Run(-> { of_dialog(Gpui.choose_files(window)) })]
+    Msg.OpenFolder if asks -> cmds = [Ui.Cmd.Run(-> { of_folder(Gpui.choose_folder(window)) })]
+    Msg.Save if asks -> cmds = [Ui.Cmd.Run(-> { asked_to_save(window, player.tracks) })]
     Msg.Dropped(paths) -> cmds = [Ui.Cmd.Run(-> { Msg.Added(Disk.found(paths)) })]
     _ -> nil
   end
@@ -193,6 +196,7 @@ def volume(player: Player) -> Node[Msg]
 end
 
 def tracks(art: String, player: Player) -> Node[Msg]
+  cross = "#{art}/icons/remove.svg"
   rows: List[Node[Msg]] = []
   for track in player.tracks
     tone = Ui.Tone.Quiet
@@ -205,18 +209,19 @@ def tracks(art: String, player: Player) -> Node[Msg]
       row = row.push(Ui.text("missing", Ui.Look.Note))
     end
 
-    remove = Ui.icon_button("#{art}/icons/remove.svg", "Remove", Msg.Remove(track.id), tone: Ui.Tone.Quiet)
+    remove = Ui.icon_button(cross, "Remove", Msg.Remove(track.id), tone: Ui.Tone.Quiet)
     rows = rows.push(Node.Row(row.push(remove)))
   end
 
-  parts = [tools(art, player)]
+  head = [tools(art, player)]
   if player.notice != ""
-    parts = parts.push(Ui.text(player.notice, Ui.Look.Note))
+    head = head.push(Ui.text(player.notice, Ui.Look.Note))
   end
 
-  return Node.Col(parts + how_to_start()) if player.tracks.empty?
+  return Node.Col([Node.Col(head)] + how_to_start()) if player.tracks.empty?
 
-  Node.Col(parts.push(Node.Scroll("tracks", Node.Col(rows))))
+  # The list keeps its place in the tree, and so where it was scrolled to, when the notice comes and goes.
+  Node.Col([Node.Col(head), Node.Scroll("tracks", Node.Col(rows))])
 end
 
 def how_to_start() -> List[Node[Msg]]

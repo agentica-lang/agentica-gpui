@@ -10,6 +10,7 @@ MOST_NAMES = 50_000
 struct Walk
   paths: List[String] = []
   names: Int = 0
+  left_out: Int = 0
   closed: Int = 0
 end
 
@@ -33,14 +34,20 @@ def save(chosen: String, paths: List[String]) -> Result[String]
   if not Playlist.list?(chosen)
     path = "#{chosen}.m3u8"
     # The dialog asked about the other name.
-    return error("#{name(path)} is there already") if File.stat(path).ok?
+    return error("#{name(path)} is there already") if File.lstat(path).ok?
   end
 
-  part = "#{path}.part"
-  case written(part, path, Playlist.text(paths, Playlist.folder_of(path)))
+  fresh = not File.lstat(path).ok?
+  # Makes the file, and leaves one that is there as it is.
+  try File.open(path, "append") do |_| ok() end
+
+  case File.replace(path, Playlist.text(paths, Playlist.folder_of(path)).bytes)
     ok(_) -> ok(path)
     error(e) ->
-      _ = Path.remove(part)
+      if fresh
+        _ = Path.remove(path)
+      end
+
       error(e)
   end
 end
@@ -69,6 +76,14 @@ def gathered(paths: List[String], deep: Bool) -> Found
   all
 end
 
+# Also through a link.
+def file?(path: String) -> Bool
+  case File.stat(path)
+    ok(info) -> info.kind == "file"
+    error(_) -> false
+  end
+end
+
 def full?(walk: Walk) -> Bool = walk.paths.size > Model.MOST_TRACKS or walk.names > MOST_NAMES
 
 # The files of a folder, and then its folders. Links to folders are not followed, for they may loop.
@@ -83,8 +98,11 @@ def walked(folder: String, names: List[String], deep: Bool, before: Walk) -> Wal
     path = "#{folder}/#{name}"
     case File.lstat(path)
       ok(info) if info.kind == "directory" -> folders = folders.push(path)
-      ok(_) if Playlist.music?(path) -> walk = walk.with(paths: walk.paths.push(path))
-      _ -> nil
+      ok(info) if Playlist.music?(path) and (info.kind == "file" or file?(path)) ->
+        walk = walk.with(paths: walk.paths.push(path))
+      ok(_) -> nil
+      # Its name is not UTF-8.
+      error(_) -> walk = walk.with(left_out: walk.left_out + 1)
     end
   end
 
@@ -102,23 +120,28 @@ def walked(folder: String, names: List[String], deep: Bool, before: Walk) -> Wal
   walk
 end
 
-def written(part: String, path: String, text: String) -> Result[Void]
-  try File.write_text(part, text)
-  Path.replace(part, path)
-end
-
 def read(path: String, deep: Bool) -> Result[Found]
   info = try File.stat(path)
   if info.kind == "directory"
     folder = path.split("/").select { |part| part != "" }.map { |part| "/#{part}" }.join("")
     walk = walked(folder, try Dir.list(path), deep, Walk())
-    return ok(Found(tracks: Model.tracks(walk.paths), closed: walk.closed, cut: full?(walk)))
+    return ok(Found(tracks: Model.tracks(walk.paths), left_out: walk.left_out, closed: walk.closed, cut: full?(walk)))
   end
 
+  return ok(Found(left_out: 1)) if info.kind != "file" or not (Playlist.music?(path) or Playlist.list?(path))
   return ok(Found(tracks: Model.tracks([path]))) if Playlist.music?(path)
-  return ok(Found(left_out: 1)) if not Playlist.list?(path)
 
-  listed = Playlist.parse(try File.read_text(path), Playlist.folder_of(path))
-  tracks = Model.tracks(listed.paths).map { |track| track.with(missing: not File.stat(track.path).ok?) }
-  ok(Found(tracks: tracks, left_out: listed.left_out))
+  # As much as `File.replace` writes.
+  listed = Playlist.parse(try (try File.binread(path)).decode("utf-8"), Playlist.folder_of(path))
+  tracks: List[Track] = []
+  left_out = listed.left_out
+  for track in Model.tracks(listed.paths.take(Model.MOST_TRACKS + 1))
+    case File.stat(track.path)
+      ok(to) if to.kind == "file" -> tracks = tracks.push(track)
+      ok(_) -> left_out += 1
+      error(_) -> tracks = tracks.push(track.with(missing: true))
+    end
+  end
+
+  ok(Found(tracks: tracks, left_out: left_out, cut: listed.paths.size > Model.MOST_TRACKS))
 end
