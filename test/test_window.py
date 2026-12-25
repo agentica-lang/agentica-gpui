@@ -441,7 +441,9 @@ class CanvasTest(WindowTest):
                 # A triangle, and a see-through line, one color to its round end.
                 and [at(0.95, 0.1), at(0.8, 0.3)] == [self.BLUE, self.BACK]
                 and self.BACK != at(0.5, 0.92) == at(0.79, 0.92) == shot(left + 0.8 * (right - left) + 0.02 * short, top + 0.92 * (bottom - top))
-                # What is outside the canvas is cut, on each side.
+                # A bar thinner than a pixel shows.
+                and any(at(0.1 + n / (right - left), 0.7) != self.BACK for n in (-1, 0, 1))
+                # What is outside the canvas is cut, at the top and at the left.
                 and at(0.05, 0.02) == self.RED and shot(left + 5, top - 2) not in (self.RED, self.BACK)
                 and shot(left - 2, top + 5) != self.RED)
 

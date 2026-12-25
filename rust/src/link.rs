@@ -75,7 +75,9 @@ impl Link {
         let canvases = root.as_ref().map(Node::canvases);
         let mut state = self.state();
         if let Some(keys) = canvases {
+            let before = state.shapes.len();
             state.shapes.retain(|key, _| keys.iter().any(|known| known == key));
+            state.painted |= state.shapes.len() < before;
         }
         let version = state.picture.as_ref().map_or(1, |last| last.version + 1);
         let root = match (root, &state.picture) {
@@ -273,8 +275,12 @@ mod tests {
         assert_eq!(keys(), ["b"]);
         link.show(None, 0).unwrap();
         assert_eq!(keys(), ["b"]);
+        // The window lets go of those of "a" too, and has nothing more to paint after that.
+        assert!(matches!(next(), Poll::Ready(Order::Paint(shapes)) if shapes.keys().eq(["b"])));
+        assert!(matches!(next(), Poll::Ready(Order::Show(_))));
+        assert!(next().is_pending());
         link.show(spacer(), 0).unwrap();
-        assert!(keys().is_empty());
+        assert!(matches!(next(), Poll::Ready(Order::Paint(shapes)) if shapes.is_empty()));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui::{
     Bounds, ContentMask, LineCap, Path, PathBuilder, PathStyle, Pixels, Point, SharedString, StrokeOptions, Window,
-    canvas, fill, point, prelude::*, rgba, size,
+    canvas, fill, point, prelude::*, px, rgba, size,
 };
 
 use crate::gpui_window_native::Shape;
@@ -51,6 +51,9 @@ impl Canvases {
         for Placed { key, bounds, mask } in &state.placed {
             let Some(shapes) = state.shapes.get(key.as_ref()) else { continue };
             let mask = ContentMask { bounds: mask.bounds.intersect(bounds) };
+            if mask.bounds.is_empty() {
+                continue;
+            }
             window.with_content_mask(Some(mask), |window| {
                 shapes.iter().for_each(|shape| draw(shape, *bounds, window));
             });
@@ -66,12 +69,17 @@ fn draw(shape: &Shape, place: Bounds<Pixels>, window: &mut Window) {
     match *shape {
         Shape::Rect(x, y, width, height, radius, color) => {
             let size = size(sides.width * width as f32, sides.height * height as f32);
-            rounded(Bounds::new(at(x, y), size), short * radius as f32, color, window);
+            rect(Bounds::new(at(x, y), size), short * radius as f32, color, window);
         }
         Shape::Circle(x, y, radius, color) => {
-            let radius = short * radius as f32;
-            let corner = at(x, y) - point(radius, radius);
-            rounded(Bounds::new(corner, size(radius * 2.0, radius * 2.0)), radius, color, window);
+            let (middle, radius) = (at(x, y), short * radius as f32);
+            let (left, right) = (middle - point(radius, px(0.0)), middle + point(radius, px(0.0)));
+            let mut path = PathBuilder::fill();
+            path.move_to(left);
+            path.arc_to(point(radius, radius), px(0.0), false, true, right);
+            path.arc_to(point(radius, radius), px(0.0), false, true, left);
+            path.close();
+            filled(path.build(), color, window);
         }
         Shape::Line(x1, y1, x2, y2, width, color) => {
             let stroke = StrokeOptions {
@@ -93,12 +101,18 @@ fn draw(shape: &Shape, place: Bounds<Pixels>, window: &mut Window) {
     }
 }
 
-fn rounded(bounds: Bounds<Pixels>, radius: Pixels, argb: i64, window: &mut Window) {
-    let radius = radius.min(bounds.size.width / 2.0).min(bounds.size.height / 2.0);
-    window.paint_quad(fill(bounds, color(argb)).corner_radii(radius));
+/// GPUI moves the edges of a quad to whole pixels of the screen, and then one that is thinner than a pixel may be gone.
+fn rect(bounds: Bounds<Pixels>, radius: Pixels, argb: i64, window: &mut Window) {
+    let thin = bounds.size.width.min(bounds.size.height);
+    if thin * window.scale_factor() < px(1.0) {
+        let mut path = PathBuilder::fill();
+        path.add_polygon(&[bounds.origin, bounds.top_right(), bounds.bottom_right(), bounds.bottom_left()], true);
+        return filled(path.build(), argb, window);
+    }
+    window.paint_quad(fill(bounds, color(argb)).corner_radii(radius.min(thin / 2.0)));
 }
 
-/// One with no area has no path, and nothing to show.
+/// A shape that is too small or too flat to have an outline is left out.
 fn filled<E>(path: Result<Path, E>, argb: i64, window: &mut Window) {
     if let Ok(path) = path {
         window.paint_path(path, color(argb));
