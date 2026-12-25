@@ -175,7 +175,17 @@ impl Painter<'_> {
             true => (theme.accent, theme.accent_hover, theme.on_accent, theme.accent),
             false => (theme.control, theme.hover, theme.text, theme.line),
         };
-        let button = shell.px_3().py_1().rounded_md().border_1().border_color(line).bg(back).text_color(text);
+        let button = shell
+            .flex()
+            .flex_col()
+            .justify_center()
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(line)
+            .bg(back)
+            .text_color(text);
         let label = div().truncate().text_center().child(node.texts[0].clone());
         let (view, target) = (self.entity.clone(), self.target(node));
         usable(button.child(label), node, move |button| {
@@ -215,7 +225,8 @@ impl Painter<'_> {
         let picked = self.view.value(node);
         let option = |(index, text): (i64, &SharedString)| {
             let option = div().id(ElementId::Integer(index as u64)).min_w_0().flex_auto().px_3().py_1().rounded_md();
-            let option = option.truncate().text_center().child(text.clone());
+            let label = div().truncate().text_center().child(text.clone());
+            let option = option.flex().flex_col().justify_center().child(label);
             let option = match index == picked {
                 true => option.bg(theme.accent).text_color(theme.on_accent),
                 false => option,
