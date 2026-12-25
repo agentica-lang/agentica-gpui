@@ -368,9 +368,13 @@ mod tests {
         wait.recv_timeout(Duration::from_secs(20)).expect("no end")
     }
 
-    fn size_of(bytes: impl Into<Vec<u8>>) -> Option<(f32, f32)> {
+    fn load(bytes: impl Into<Vec<u8>>) -> Option<Loaded> {
         let (bytes, wanted) = (bytes.into(), Arc::new(()));
-        let loaded = soon(move || decode(bytes, &SvgRenderer::new(Arc::new(())), &Arc::downgrade(&wanted)))?;
+        soon(move || decode(bytes, &SvgRenderer::new(Arc::new(())), &Arc::downgrade(&wanted)))
+    }
+
+    fn size_of(bytes: impl Into<Vec<u8>>) -> Option<(f32, f32)> {
+        let loaded = load(bytes)?;
         Some((loaded.size.width.into(), loaded.size.height.into()))
     }
 
@@ -398,6 +402,27 @@ mod tests {
         }
         bytes.extend([0, 0x3b]);
         bytes
+    }
+
+    #[test]
+    fn shows_the_files_that_people_have() {
+        let svg = r##"<?xml version="1.0"?>
+            <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 18" width="34" height="18"><!-- no <image> -->
+            <defs><linearGradient id="a"><stop stop-color="red"/><stop offset="1"/></linearGradient></defs>
+            <g opacity=".5"><path fill="url(#a)" d="M0 0h34v18z"/></g></svg>"##;
+        let files: [(&str, &[u8], usize); 6] = [
+            ("JPEG", include_bytes!("../../test/fixtures/pictures/photo.jpg"), 1),
+            ("PNG of 16 bits", include_bytes!("../../test/fixtures/pictures/deep.png"), 1),
+            ("grey PNG", include_bytes!("../../test/fixtures/pictures/grey.png"), 1),
+            ("WebP", include_bytes!("../../test/fixtures/pictures/still.webp"), 1),
+            ("GIF with parts of a picture", include_bytes!("../../test/fixtures/pictures/partial.gif"), 5),
+            ("SVG", svg.as_bytes(), 1),
+        ];
+        for (name, bytes, count) in files {
+            let loaded = load(bytes).expect(name);
+            assert_eq!((loaded.size, loaded.image.frame_count()), (size(px(34.0), px(18.0)), count), "{name}");
+        }
     }
 
     #[test]
@@ -444,23 +469,32 @@ mod tests {
         assert_eq!(svg(&format!(r#"<filter id="f"><feImage href="{path}"/></filter>"#)), None);
         std::fs::remove_file(path).unwrap();
         assert_eq!(svg(r##"<g id="a"><path d="M0 0h9v9z"/></g><use href="#a"/>"##), None);
-        // The stack of a thread has to hold these, also when they are drawn.
+        assert_eq!(svg(r#"<path style="filter:blur(9px)" d="M0 0h9v9z"/>"#), None);
+        // Too many of these end the stack of a thread, and with it the program.
+        let inner =
+            |count| format!("{}{}", r#"<svg width="40" height="20" x="1">"#.repeat(count), "</svg>".repeat(count));
+        assert_eq!(svg(&inner(90)), Some((40.0, 20.0)));
+        assert_eq!(svg(&inner(1000)), None);
         let deep =
             |count| format!("{}{}", r#"<g opacity=".5"><path d="M0 0h9v9z"/>"#.repeat(count), "</g>".repeat(count));
-        assert_eq!(svg(&deep(1000)), Some((40.0, 20.0)));
+        assert_eq!(svg(&deep(90)), Some((40.0, 20.0)));
         assert_eq!(svg(&deep(20_000)), None);
         assert_eq!(size_of(r#"<!DOCTYPE svg [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>"#), None);
         assert_eq!(size_of([0x1f, 0x8b, 8, 0]), None);
 
-        let large = |inside: &str| {
-            size_of(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="4000">{inside}</svg>"#))
+        let square = |side: u32, inside: &str| {
+            size_of(format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}">{inside}</svg>"#
+            ))
         };
+        let beside = r#"<path opacity=".5" d="M0 0h900v900z"/><g opacity=".5"><path d="M0 0h9v9z"/></g>"#.repeat(30);
+        assert_eq!(square(1000, &beside), Some((1000.0, 1000.0)));
         let nested = |depth| {
             let shape = r#"<path d="M0 0h4000v4000z"/>"#;
             format!("{}{shape}{shape}{}", r#"<g opacity=".5">"#.repeat(depth), "</g>".repeat(depth))
         };
-        assert_eq!(large(&nested(0)), Some((4000.0, 4000.0)));
-        assert_eq!(large(&nested(200)), None);
+        assert_eq!(square(4000, &nested(0)), Some((4000.0, 4000.0)));
+        assert_eq!(square(4000, &nested(90)), None);
     }
 
     #[test]
