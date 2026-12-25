@@ -272,9 +272,14 @@ impl Painter<'_> {
                 }
             });
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                if phase == DispatchPhase::Bubble && view.read(cx).dragged == Some(target.place) {
-                    view.update(cx, |view, cx| view.slide(target, value, at(event.position.x), cx));
+                if phase != DispatchPhase::Bubble || view.read(cx).dragged != Some(target.place) {
+                    return;
                 }
+                // The window manager can take the release, and then a move with no button is the first news of it.
+                view.update(cx, |view, cx| match event.dragging() {
+                    true => view.slide(target, value, at(event.position.x), cx),
+                    false => view.dragged = None,
+                });
             });
         };
         canvas(|bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal), paint).size_full()

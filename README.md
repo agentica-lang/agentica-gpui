@@ -53,9 +53,9 @@ agentica examples/counter.agc
 
 After three presses, closing the window prints `ok(3)`.
 
-`Gpui.open(title, width = 480, height = 640)` opens the window and gives the `Ui.Screen` for `Ui.run`. The window closes when the program ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
+`Gpui.open(title, width = 480, height = 640)` opens the window and gives the `Ui.Screen` for `Ui.run`. The window closes when the task that opened it ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
 
-It follows the light or dark theme of the system.
+It follows the light or dark theme of the system. A tree may be 200 nested widgets deep; a deeper one is an error.
 
 ## The player
 

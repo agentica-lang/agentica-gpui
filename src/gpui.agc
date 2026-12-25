@@ -4,6 +4,7 @@ import Ui from "pkg/ui/ui"
 import Wire from "pkg/ui/wire"
 
 ## Opens a window and gives the screen for `Ui.run`. The window closes when the task that opened it ends.
+## Open it before work that reads the environment, as GPUI takes two variables out of it at its start.
 ##
 ## When the user closes it the app gets `Event.Back`, which ends an app that has no `back`. An app that goes on gets an
 ## error a second later, as its screen is gone.

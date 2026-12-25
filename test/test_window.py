@@ -132,6 +132,9 @@ class ContractTest(WindowTest):
         program.display.click(200, part(9))
         self.assertEqual(program.end(), (0, ""))
         self.assertEqual(program.lines[-1], "ended 1\n")
+        # The move after the release said nothing.
+        slid = [match.groups() for match in map(EVENT.match, program.lines) if match and match[2] == "7"]
+        self.assertEqual(slid[-1][3], "1000")
 
     def test_no_click_is_lost_while_the_tree_changes(self):
         program = self.contract()
@@ -190,6 +193,15 @@ class PlayerTest(WindowTest):
         program.display.click(240, 143)
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
+
+
+class DeepTest(WindowTest):
+    def test_a_tree_at_the_depth_limit_draws(self):
+        program = self.start("Deep", ROOT / "test/fixtures/deep.agc", size=(400, 640))
+        program.picture("deep")
+        program.display.close(program.window)
+        self.assertEqual(program.end(), (0, ""))
+        self.assertEqual(program.lines, ["ok(0)\n"])
 
 
 class CounterTest(WindowTest):
