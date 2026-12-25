@@ -2,8 +2,6 @@
 
 import Playlist from "playlist"
 
-MOST_TRACKS = 10_000
-
 ## `id` names a row while it is in the list, as the same file may be there twice.
 struct Track
   name: String
@@ -24,7 +22,8 @@ struct Found
 end
 
 ## `orders` wait for the sound, which does one list of them at a time: it is `busy` until `Msg.Heard` comes. `passing`
-## says that nobody picked the track, so that one that is gone is passed over. `notice` is about the list.
+## says that nobody picked the track, so that one that is gone is passed over. `notice` is about the list, and
+## `lists` counts the ones that were opened.
 struct Player
   tracks: List[Track] = []
   current: Int = -1
@@ -35,6 +34,7 @@ struct Player
   volume: Float = 0.8
   problem: String = ""
   notice: String = ""
+  lists: Int = 0
   last_id: Int = 0
   asking: Bool = false
   orders: List[Order] = []
@@ -103,7 +103,7 @@ end
 def opened(player: Player, found: Found, playing: Bool) -> Player
   return noticed(player, found) if found.tracks.empty?
 
-  fresh = added(cleared(player), found)
+  fresh = added(cleared(player).with(lists: player.lists + 1), found)
   return fresh if not playing
 
   passed(fresh, found.start)
@@ -159,7 +159,7 @@ end
 
 # At the end, and only with tracks that are there.
 def added(player: Player, found: Found) -> Player
-  room = found.tracks.take(MOST_TRACKS - player.tracks.size)
+  room = found.tracks.take(Playlist.MOST_TRACKS - player.tracks.size)
   id = player.last_id
   more: List[Track] = []
   for track in room

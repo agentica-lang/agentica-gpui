@@ -62,11 +62,12 @@ end
 # A file plays at once.
 def opened(path: String) -> Result[Player]
   full = try Path.resolve(path)
-  return error("no file or folder at #{path}") if not File.stat(full).ok?
+  info = File.stat(full)
+  return error("no file or folder at #{path}") if not info.ok?
 
   found = Disk.opened(full)
   return error(found.problem) if found.problem != ""
-  if found.left_out > 0 and found.tracks.empty? and not Playlist.list?(full)
+  if info.unwrap!.kind != "directory" and not Playlist.list?(full) and found.tracks.empty?
     return error("#{path} is not an MP3, FLAC or WAV file, nor a list")
   end
 
@@ -231,7 +232,7 @@ def rows(art: String, tracks: List[Track], current: Int) -> Node[Msg]
     rows = rows.push(Node.Row(row.push(remove)))
   end
 
-  Node.Scroll("tracks", Node.Col(rows))
+  Node.Col(rows)
 end
 
 def tracks(art: String, shown: Shown) -> Node[Msg]
@@ -243,8 +244,8 @@ def tracks(art: String, shown: Shown) -> Node[Msg]
 
   return Node.Col([Node.Col(head)] + how_to_start()) if player.tracks.empty?
 
-  # The list keeps its place in the tree, and so where it was scrolled to, when the notice comes and goes.
-  Node.Col([Node.Col(head), shown.rows])
+  # It stays where it was scrolled to while its place in the tree and its key are the same: not in another list.
+  Node.Col([Node.Col(head), Node.Scroll("tracks #{player.lists}", shown.rows)])
 end
 
 def how_to_start() -> List[Node[Msg]]

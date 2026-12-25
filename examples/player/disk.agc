@@ -23,8 +23,8 @@ def opened(path: String) -> Found
 
   around = gathered([Playlist.folder_of(path)], false)
   case around.tracks.find_index { |track| track.path == path }
-    some(index) -> around.with(start: index)
-    none -> found([path])
+    some(index) if index < Playlist.MOST_TRACKS -> around.with(start: index)
+    _ -> found([path])
   end
 end
 
@@ -67,7 +67,7 @@ def gathered(paths: List[String], deep: Bool) -> Found
           tracks: all.tracks + more.tracks,
           left_out: all.left_out + more.left_out,
           closed: all.closed + more.closed,
-          cut: more.cut or all.tracks.size + more.tracks.size > Model.MOST_TRACKS,
+          cut: more.cut or all.tracks.size + more.tracks.size > Playlist.MOST_TRACKS,
         )
       error(e) -> all = all.with(problem: "#{name(path)} cannot be read: #{e.message}")
     end
@@ -84,7 +84,7 @@ def file?(path: String) -> Bool
   end
 end
 
-def full?(walk: Walk) -> Bool = walk.paths.size > Model.MOST_TRACKS or walk.names > MOST_NAMES
+def full?(walk: Walk) -> Bool = walk.paths.size > Playlist.MOST_TRACKS or walk.names > MOST_NAMES
 
 # The files of a folder, and then its folders. Links to folders are not followed, for they may loop.
 def walked(folder: String, names: List[String], deep: Bool, before: Walk) -> Walk
@@ -101,7 +101,7 @@ def walked(folder: String, names: List[String], deep: Bool, before: Walk) -> Wal
       ok(info) if Playlist.music?(path) and (info.kind == "file" or file?(path)) ->
         walk = walk.with(paths: walk.paths.push(path))
       ok(_) -> nil
-      # Its name is not UTF-8.
+      # Such as a name that is not UTF-8.
       error(_) -> walk = walk.with(left_out: walk.left_out + 1)
     end
   end
@@ -135,7 +135,7 @@ def read(path: String, deep: Bool) -> Result[Found]
   listed = Playlist.parse(try (try File.binread(path)).decode("utf-8"), Playlist.folder_of(path))
   tracks: List[Track] = []
   left_out = listed.left_out
-  for track in Model.tracks(listed.paths.take(Model.MOST_TRACKS + 1))
+  for track in Model.tracks(listed.paths)
     case File.stat(track.path)
       ok(to) if to.kind == "file" -> tracks = tracks.push(track)
       ok(_) -> left_out += 1
@@ -143,5 +143,5 @@ def read(path: String, deep: Bool) -> Result[Found]
     end
   end
 
-  ok(Found(tracks: tracks, left_out: left_out, cut: listed.paths.size > Model.MOST_TRACKS))
+  ok(Found(tracks: tracks, left_out: left_out, cut: listed.paths.size > Playlist.MOST_TRACKS))
 end

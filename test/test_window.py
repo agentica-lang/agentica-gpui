@@ -300,7 +300,7 @@ class PlayerTest(WindowTest):
 
     def test_a_list_stays_where_it_was_scrolled_to(self):
         folder = self.folder([f"{n:03}.wav" for n in range(1, 200)])
-        portal = Portal(folder, [(1, [])])
+        portal = Portal(folder, [(1, []), (0, [pathlib.Path(folder).as_uri()])])
         self.addCleanup(portal.close)
         program = self.start("Player", self.PLAYER, folder, size=self.SIZE,
                              env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": portal.address})
@@ -313,6 +313,9 @@ class PlayerTest(WindowTest):
         def changes(before, what):
             wait_for(lambda: lists() != before, what)
 
+        program.display.move(470, 620)
+        program.display.still(*self.SIZE)
+        first = lists()[120 * 1440:]
         program.display.move(700, 300)
         top = lists()
         for _ in range(10):
@@ -332,6 +335,10 @@ class PlayerTest(WindowTest):
         program.display.click(877, 48)
         program.display.move(470, 620)
         wait_for(lambda: lists() == there, "the same rows")
+        # Another list starts at its top.
+        program.display.click(843, 48)
+        program.display.move(470, 620)
+        wait_for(lambda: lists()[120 * 1440:] == first, "top of the new list")
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
 

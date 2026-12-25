@@ -4,6 +4,7 @@ import URI from "std/uri"
 
 FORMATS = [".mp3", ".flac", ".wav"]
 LISTS = [".m3u8", ".m3u"]
+MOST_TRACKS = 10_000
 
 ## `left_out` counts the lines that are no music of this machine: addresses of the network, other lists, Windows drives.
 struct Listed
@@ -17,11 +18,13 @@ def list?(path: String) -> Bool = ends?(path, LISTS)
 
 def folder_of(path: String) -> String = path.split("/").take(path.split("/").size - 1).join("/")
 
-## The full paths that a list in `folder` names, in order.
+## The full paths that a list in `folder` names, in order. It stops one after `MOST_TRACKS`.
 def parse(text: String, folder: String) -> Listed
   paths: List[String] = []
   left_out = 0
   for raw in without(String.from_code(0xfeff), text).split("\n")
+    break if paths.size > MOST_TRACKS
+
     line = raw
     if raw.end_with?("\r")
       line = raw.slice(0, raw.length - 1)
@@ -73,7 +76,7 @@ def path(line: String, folder: String) -> Optional[String]
   some("#{folder}/#{line.replace("\\", "/")}")
 end
 
-def drive?(line: String) -> Bool = [":\\", ":/"].include?(line.chars.drop(1).take(2).join(""))
+def drive?(line: String) -> Bool = line.length > 2 and [":\\", ":/"].include?(line.slice(1, 2))
 
 def line(path: String, folder: String) -> String
   # No other line can hold these.

@@ -55,7 +55,7 @@ After three presses, closing the window prints `ok(3)`.
 
 `Gpui.open(title, width = 480, height = 640)` opens the window and gives a `Gpui.Window`, whose `screen` is for `Ui.run`. The window closes when the task that opened it ends. When the user closes it, the app gets `Ui.Event.Back`, which ends an app that has no `back`; an app that goes on gets an error a second later.
 
-A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row. A row that starts with a button and goes on with texts and icon buttons is one too, and a text makes it grey. With any other widget in the column they are common widgets, and the list goes back to its top when it changes from one to the other. A strong icon button is larger than a quiet one, and a row of only icon buttons is drawn close together.
+A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row. A row that starts with a button and goes on with texts and icon buttons is one too, and a text makes it grey. It takes only the first of some quick presses at one place, such as a double click (0.4 s on Linux), so that the second one does not meet the next row. With any other widget in the column they are common widgets, and the list goes back to its top when it changes from one to the other. A strong icon button is larger than a quiet one, and a row of only icon buttons is drawn close together.
 
 Files and folders dropped on the window come as `Gpui.Event.Dropped(paths)`, with their full paths, to an app that asks for them:
 
