@@ -4,28 +4,23 @@ import {Found, Track} from "model"
 import Model from "model"
 import Playlist from "playlist"
 
-## The music of files, folders and lists, in order. What is no music is left out, and said.
-def found(paths: List[String]) -> Found
-  tracks: List[Track] = []
-  left_out = 0
-  problem = ""
-  for path in paths
-    case read(path)
-      ok(more) ->
-        tracks = tracks + more.tracks
-        left_out += more.left_out
-      error(e) -> problem = "#{name(path)} cannot be read: #{e.message}"
-    end
-  end
+# For a disk with many files and little music.
+MOST_NAMES = 50_000
 
-  Found(tracks: tracks, left_out: left_out, problem: problem)
+struct Walk
+  paths: List[String] = []
+  names: Int = 0
+  closed: Int = 0
 end
 
-## What the program is started with: as `found`, but a file comes with the rest of its folder, and starts.
+## The music of files, lists and folders, with the folders in them, in order. What is no music is left out, and said.
+def found(paths: List[String]) -> Found = gathered(paths, true)
+
+## What the program is started with: as `found`, but a file comes with the rest of its own folder, and starts.
 def opened(path: String) -> Found
   return found([path]) if not Playlist.music?(path)
 
-  around = found([Playlist.folder_of(path)])
+  around = gathered([Playlist.folder_of(path)], false)
   case around.tracks.find_index { |track| track.path == path }
     some(index) -> around.with(start: index)
     none -> found([path])
@@ -54,16 +49,70 @@ private
 
 def name(path: String) -> String = path.split("/").last
 
+def gathered(paths: List[String], deep: Bool) -> Found
+  all = Found()
+  for path in paths
+    break if all.cut
+
+    case read(path, deep)
+      ok(more) ->
+        all = all.with(
+          tracks: all.tracks + more.tracks,
+          left_out: all.left_out + more.left_out,
+          closed: all.closed + more.closed,
+          cut: more.cut or all.tracks.size + more.tracks.size > Model.MOST_TRACKS,
+        )
+      error(e) -> all = all.with(problem: "#{name(path)} cannot be read: #{e.message}")
+    end
+  end
+
+  all
+end
+
+def full?(walk: Walk) -> Bool = walk.paths.size > Model.MOST_TRACKS or walk.names > MOST_NAMES
+
+# The files of a folder, and then its folders. Links to folders are not followed, for they may loop.
+def walked(folder: String, names: List[String], deep: Bool, before: Walk) -> Walk
+  walk = before
+  folders: List[String] = []
+  for name in names
+    break if full?(walk)
+    next if name.start_with?(".")
+
+    walk = walk.with(names: walk.names + 1)
+    path = "#{folder}/#{name}"
+    case File.lstat(path)
+      ok(info) if info.kind == "directory" -> folders = folders.push(path)
+      ok(_) if Playlist.music?(path) -> walk = walk.with(paths: walk.paths.push(path))
+      _ -> nil
+    end
+  end
+
+  return walk if not deep
+
+  for path in folders
+    break if full?(walk)
+
+    case Dir.list(path)
+      ok(inside) -> walk = walked(path, inside, deep, walk)
+      error(_) -> walk = walk.with(closed: walk.closed + 1)
+    end
+  end
+
+  walk
+end
+
 def written(part: String, path: String, text: String) -> Result[Void]
   try File.write_text(part, text)
   Path.replace(part, path)
 end
 
-def read(path: String) -> Result[Found]
+def read(path: String, deep: Bool) -> Result[Found]
   info = try File.stat(path)
   if info.kind == "directory"
     folder = path.split("/").select { |part| part != "" }.map { |part| "/#{part}" }.join("")
-    return ok(Found(tracks: Model.tracks((try Dir.list(path)).map { |name| "#{folder}/#{name}" })))
+    walk = walked(folder, try Dir.list(path), deep, Walk())
+    return ok(Found(tracks: Model.tracks(walk.paths), closed: walk.closed, cut: full?(walk)))
   end
 
   return ok(Found(tracks: Model.tracks([path]))) if Playlist.music?(path)

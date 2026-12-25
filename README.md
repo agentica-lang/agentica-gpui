@@ -97,11 +97,11 @@ cd examples/player
 agentica player.agc [PATH]
 ```
 
-`PATH` is a folder, a file, which plays with the rest of its folder after it, or an `.m3u8` list. With no path it opens empty.
+`PATH` is a folder, a file, which plays with the rest of its own folder after it, or an `.m3u8` list. With no path it opens empty.
 
 - The buttons above the list open files or a list, open a folder, save the list and clear it. What is opened takes the place of the list and plays. The x of a row takes it off the list, never off the disk.
 - Files, folders and lists dropped on the window go to the end of the list.
-- A folder gives its own files in order of name, not those of the folders in it. The list holds 10,000 tracks.
+- A folder gives its files in order of name, and then those of the folders in it, one after the other. Names that start with a dot and links to folders are left out, and the player says when a folder cannot be read. The list holds 10,000 tracks, and the player says when it was cut.
 - A saved list is an `.m3u8` in UTF-8, with a path on each line, relative for the files under its folder. A list of another program may be up to 1 MiB; addresses of the network, other lists and Windows drives in it are left out, and the player says how many.
 - A file that is gone stays in the list as "missing" and is passed over.
 

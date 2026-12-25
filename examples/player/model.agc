@@ -12,10 +12,13 @@ struct Track
   missing: Bool = false
 end
 
-## What came from the disk. `start` is the one to begin with.
+## What came from the disk: `closed` folders cannot be read, and `cut` says that there is more. `start` is the one to
+## begin with.
 struct Found
   tracks: List[Track] = []
   left_out: Int = 0
+  closed: Int = 0
+  cut: Bool = false
   problem: String = ""
   start: Int = 0
 end
@@ -163,12 +166,14 @@ def added(player: Player, found: Found) -> Player
     more = more.push(track.with(id: id))
   end
 
-  whole = found.with(left_out: found.left_out + found.tracks.size - room.size)
+  whole = found.with(cut: found.cut or found.tracks.size > room.size)
   noticed(player.with(tracks: player.tracks + more, last_id: id), whole)
 end
 
 def noticed(player: Player, found: Found) -> Player
   return player.with(notice: found.problem) if found.problem != ""
+  return player.with(notice: "Too many files: the rest is left out") if found.cut
+  return player.with(notice: "Folders that cannot be read: #{found.closed}") if found.closed > 0
   return player.with(notice: "#{found.left_out} left out: no MP3, FLAC or WAV file here") if found.left_out > 0
   return player.with(notice: "No MP3, FLAC or WAV file there") if found.tracks.empty?
 

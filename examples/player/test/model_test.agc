@@ -21,7 +21,9 @@ def test_a_drop_starts_an_empty_player_and_goes_to_the_end_of_another() -> Resul
   opened = Model.update(second, Msg.Opened(Found(tracks: Model.tracks(["/c.mp3", "/d.mp3"]), start: 1)))
   try Test.eq([opened.tracks.size, opened.current], [2, 1])
   many = Found(tracks: Model.tracks((0...10_050).to_a.map { |n| "/#{n}.mp3" }))
-  Test.eq(Model.update(opened, Msg.Added(many)).tracks.size, 10_000)
+  cut = Model.update(opened, Msg.Added(many))
+  try Test.eq([cut.tracks.size, many.tracks.size], [10_000, 10_050])
+  Test.eq(cut.notice, "Too many files: the rest is left out")
 end
 
 def test_removes_the_row_that_was_pressed() -> Result[Void]

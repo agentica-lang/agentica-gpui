@@ -62,3 +62,32 @@ def test_saves_a_list_and_opens_it_with_a_file_that_is_gone() -> Result[Void]
   try Test.eq([dropped.tracks.size, dropped.left_out], [3, 1])
   Test.assert(dropped.problem.start_with?("none.mp3 cannot be read: "), dropped.problem)
 end
+
+def test_a_folder_gives_the_music_of_the_folders_in_it() -> Result[Void]
+  folder = try Path.resolve("_build/music")
+  closed = "#{folder}/Closed"
+  _ = File.chmod(closed, 0o700)
+  try Path.remove(folder)
+  names = [
+    "b.mp3", "A/2.mp3", "A/1.mp3", "A/Live.mp3/1.wav", "Z/One/1.flac", "Z/9.mp3", ".hidden/no.mp3", "Closed/no.mp3",
+  ]
+
+  for name in names
+    try Dir.mkdir(Playlist.folder_of("#{folder}/#{name}"))
+    try File.write_text("#{folder}/#{name}", "")
+  end
+
+  try File.symlink("..", "#{folder}/A/loop")
+  try File.chmod(closed, 0o000)
+  # Root reads that folder all the same.
+  root = Dir.list(closed).ok?
+  found = Disk.found([folder])
+  one = Disk.opened("#{folder}/A/2.mp3")
+  try File.chmod(closed, 0o700)
+  ours = found.tracks.map { |track| track.path }.select { |path| not path.include?("/Closed/") }
+  sorted = ["b.mp3", "A/1.mp3", "A/2.mp3", "A/Live.mp3/1.wav", "Z/9.mp3", "Z/One/1.flac"]
+  try Test.eq(ours, sorted.map { |name| "#{folder}/#{name}" })
+  try Test.eq(found.closed == 0, root)
+  # A file comes with those of its own folder.
+  Test.eq([one.tracks.size, one.start], [2, 1])
+end
