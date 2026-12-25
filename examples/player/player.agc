@@ -99,7 +99,7 @@ def now_playing(art: String, player: Player) -> Node[Msg]
   end
 
   Node.Col([
-    Node.Fill(Ui.image("#{art}/#{picture(player)}")),
+    Node.Fill(Ui.image("#{art}/#{picture(player)}", "Ribbons of light")),
     Ui.text(title, Ui.Look.Title, Ui.Align.Middle),
     Ui.text(note, Ui.Look.Note, Ui.Align.Middle),
     Node.Row([
