@@ -29,7 +29,7 @@ test/test_window.py      real windows on a virtual display; test/display.py is i
 - Start a program with a window through `test/hidden.sh` only: no desktop, no GPU, no speakers.
 - The contract is the page [Screens](https://www.agentica-lang.com/packages/ui/screen/) of `ui`: kinds, flags,
   versions, `serial` and `heard`. A change of it goes to `ui` first.
-- No app logic in Rust. `unsafe` stays in `agentica-native`.
+- No app logic in Rust. `unsafe` stays in `agentica-native` and the generated file.
 - macOS will need GPUI's loop on the main thread of the process: only `thread.rs` may know where the loop runs.
 - GPUI breaks its API between releases: its version is exact.
 - A change that a user sees adds a line under `## [Unreleased]` of `CHANGELOG.md`.

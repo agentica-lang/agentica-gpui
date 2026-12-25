@@ -77,7 +77,7 @@ sudo apt install pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev li
 
 `make build` puts the native library, about 29 MB, in `native/`. The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL.
 
-`make test` runs all the tests. The ones with windows use a virtual display and need `xvfb`, `libxtst6` and `mesa-vulkan-drivers`.
+`make test` runs all the tests. The ones with windows use a virtual display and need `python3`, `xvfb`, `xauth`, `libxtst6` and `mesa-vulkan-drivers`.
 
 ## Use it in an app
 
@@ -97,6 +97,7 @@ Then `import Gpui from "pkg/gpui/gpui"`.
 - macOS and Windows.
 - The keyboard: only the mouse uses the widgets.
 - A scroll bar: a list scrolls with the wheel or the touchpad.
+- Many windows one after another in one program: GPUI 0.3.0 keeps some idle threads of each until the program ends.
 - Built files to download, so that an app needs no Rust.
 
 ## License

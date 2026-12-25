@@ -30,6 +30,7 @@ jobs:
             rust/target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock') }}
       - run: make deps build
+      - run: git diff --exit-code rust/Cargo.lock
       - run: make check unit
       - run: make window
         env:

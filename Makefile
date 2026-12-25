@@ -30,10 +30,10 @@ check: deps
 	$(AGENTICA) $(NATIVE_GEN) examples/player/sound.agc --output examples/player/native/sound_native.h --check
 	for file in $(SOURCES); do $(AGENTICA) check $$file || exit 1; done
 	cd rust && cargo fmt --check
-	cargo clippy --release --all-targets --manifest-path rust/Cargo.toml -- -D warnings
+	cargo clippy --locked --release --all-targets --manifest-path rust/Cargo.toml -- -D warnings
 
 unit: deps
-	cargo test --release --manifest-path rust/Cargo.toml
+	cargo test --locked --release --manifest-path rust/Cargo.toml
 	cd examples/player && $(AGENTICA) test test
 
 # Opens windows on a virtual display only.

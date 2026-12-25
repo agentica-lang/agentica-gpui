@@ -89,8 +89,9 @@ class Display:
 
     def still(self, width, height):
         """The pixels, once some frames in a row are the same."""
-        last, same = None, 0
+        last, same, end = None, 0, time.monotonic() + 20
         while same < 4:
+            assert time.monotonic() < end, "the window never stays the same"
             time.sleep(0.05)
             now = self.pixels(width, height)
             same = same + 1 if now == last else 0

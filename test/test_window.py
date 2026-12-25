@@ -6,6 +6,7 @@ import pathlib
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -22,19 +23,25 @@ DRAW = re.compile(r"draw ok\((\d+)\) same (true|false) heard (\d+)")
 class Program:
     """An Agentica program with one window, and what it printed so far."""
 
-    def __init__(self, title, *args, size):
+    def __init__(self, *args):
         agentica = os.environ.get("AGENTICA", "agentica")
         self.process = subprocess.Popen([agentica, *map(str, args)], stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE, text=True)
+        self.ended = False
         self.lines = []
-        self.reader = threading.Thread(target=lambda: self.lines.extend(iter(self.process.stdout.readline, "")))
+        self.reader = threading.Thread(target=lambda: self.lines.extend(iter(self.process.stdout.readline, "")),
+                                       daemon=True)
         self.reader.start()
+
+    def show(self, title, size):
         self.display = Display()
-        self.window = wait_for(lambda: self.display.window(title), f"window {title}", 60)
+        self.window = wait_for(lambda: self.process.poll() is not None or self.display.window(title),
+                               f"window {title}", 60)
+        assert self.process.poll() is None, "the program ended with no window"
         self.size = size
         self.display.place(self.window, *size)
-        blank = self.display.still(*size)[:3] * (size[0] * size[1])
-        wait_for(lambda: self.display.pixels(*size) != blank, "first frame")
+        # The window comes before its first tree: an empty page has one color, and text has many.
+        wait_for(lambda: len(set(zip(*[iter(self.display.pixels(*size))] * 3))) > 8, "first tree")
 
     def picture(self, name):
         save(self.display.still(*self.size), self.size[0], PICTURES / f"{name}.png")
@@ -48,17 +55,24 @@ class Program:
 
     def end(self):
         code = self.process.wait(20)
+        self.ended = True
         self.reader.join()
         errors = self.process.stderr.read()
         self.process.stdout.close()
         self.process.stderr.close()
         return code, errors
 
+    def stop(self):
+        if not self.ended:
+            self.process.kill()
+            sys.stderr.write(self.end()[1])
+
 
 class WindowTest(unittest.TestCase):
-    def start(self, *args, **kwargs):
-        program = Program(*args, **kwargs)
-        self.addCleanup(program.process.kill)
+    def start(self, title, *args, size):
+        program = Program(*args)
+        self.addCleanup(program.stop)
+        program.show(title, size)
         return program
 
 
@@ -144,10 +158,11 @@ class PlayerTest(WindowTest):
     def player(self, tracks):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        tone(pathlib.Path(folder.name, "tone"), 20)
+        if tracks:
+            tone(pathlib.Path(folder.name, "tone"), 20)
+            pathlib.Path(folder.name, "0000 broken.mp3").write_text("not audio")
         for name in tracks:
             pathlib.Path(folder.name, name).hardlink_to(pathlib.Path(folder.name, "tone"))
-        pathlib.Path(folder.name, "0000 broken.mp3").write_text("not audio")
         return self.start("Player", ROOT / "examples/player/player.agc", folder.name, size=(480, 640))
 
     def color(self, program, x, y):
@@ -170,7 +185,7 @@ class PlayerTest(WindowTest):
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
 
-    def test_a_folder_with_nothing_to_play(self):
+    def test_an_empty_folder(self):
         program = self.player([])
         program.display.click(240, 143)
         program.display.close(program.window)
