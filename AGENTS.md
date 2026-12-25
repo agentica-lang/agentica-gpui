@@ -5,7 +5,7 @@ A native window for the apps of [`ui`](https://www.agentica-lang.com/packages/ui
 ## Map
 
 ```text
-src/gpui.agc             the whole API: `open`, and the `extern module` block of the bridge
+src/gpui.agc             the whole API: the window, its drops and the dialogs, and the `extern module` block of the bridge
 rust/src/thread.rs       the only place that enters GPUI's loop: it opens the window and ends the thread
 rust/src/link.rs         what the tasks and the window share: the last tree, the events, the descriptor to wait on
 rust/src/tree.rs         the lines of `pkg/ui/wire` to a tree; `place` names a widget from one tree to the next

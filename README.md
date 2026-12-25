@@ -73,6 +73,13 @@ The dialogs of the system wait for the user, so call them in a `Ui.Cmd.Run`. The
 
 A path that is not UTF-8 is an error of a dialog and is left out of a drop. On X11 a very large drop, of some thousands of files, may not come: drop their folder.
 
+What the dialogs cannot say:
+
+- A dialog that fails after it opened, or files that have no path on this machine, look like a cancel.
+- When the program of the dialog dies, the call waits until the window closes.
+- A task that is cancelled leaves its dialog on the screen.
+- In a dialog, and in a drop on Wayland, GPUI takes the path of an address of any kind: `trash:///a.mp3` comes as `/a.mp3`. On X11 only files come.
+
 It shows PNG, JPEG, WebP, GIF and SVG files, and an animated WebP or GIF moves. A file is read once while it stays in the tree. All the pictures of an animation are in memory at once, 4 bytes a pixel. The orientation that the EXIF data of a WebP gives is not applied. These are not shown:
 
 - One that needs more than 256 MB, has a side over 8,192 pixels, or has more than 2,000 pictures. While it is read it may take some times more.
@@ -125,6 +132,7 @@ Then `import Gpui from "pkg/gpui/gpui"`.
 ## Missing
 
 - A drop on X11 from a program that is slower to give the list of files than the user is to let go: with GPUI 0.3.0 the files come at the next click, and the drop after it is lost.
+- Drops on Wayland are not tested. One that ends before the list was read is lost.
 - Text fields and web pages: the window shows a line that says so.
 - macOS and Windows.
 - The keyboard: only the mouse uses the widgets.

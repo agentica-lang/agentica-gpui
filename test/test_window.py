@@ -353,16 +353,18 @@ class FilesTest(WindowTest):
     def test_a_drop_gives_all_the_paths(self):
         program = self.files()
         odd = ["file:///music/01%20Canci%C3%B3n%20%231.mp3", "file:///music", "file:///50%25%0A.mp3", "file:///not%FFtext.mp3",
-               "https://example.com/a.mp3"]
+               "https://example.com/a.mp3", "http://localhost/a.mp3", "trash:///a.mp3"]
         program.display.drop(program.window, 200, 300, odd)
         self.says(program, r'dropped 3 ["/music/01 Canción #1.mp3", "/music", "/50%\n.mp3"]')
         # A source that refuses, one that says nothing and one with no files give no event, nor the files of before.
+        program.display.drop(program.window, 200, 300, ["file:///left.mp3"], leaves=True)
         program.display.drop(program.window, 200, 300, None)
         program.display.drop(program.window, 200, 300, None, answers=False)
         program.display.drop(program.window, 200, 300, ["https://example.com/a.mp3"])
-        # More than the 4 KB that GPUI reads.
+        # More than the 4 KB that GPUI reads, and a line there that is no text.
         many = [f"/music/{'long ' * 20}{n}.mp3" for n in range(1000)]
-        program.display.drop(program.window, 200, 50, ["file://" + path.replace(" ", "%20") for path in many])
+        uris = ["file://" + path.replace(" ", "%20") for path in many]
+        program.display.drop(program.window, 200, 50, [*uris[:900], "file:///\udcff", *uris[900:]])
         self.says(program, "dropped 1000 [" + ", ".join(f'"{path}"' for path in many) + "]")
         program.display.close(program.window)
         self.assertEqual(program.end(), (0, ""))
