@@ -28,7 +28,8 @@ struct Status
 end
 
 enum Order
-  Start(String)
+  ## The file, and the second where it starts.
+  Start(String, Float)
   Play(Bool)
   Seek(Float)
   Volume(Float)
@@ -60,7 +61,8 @@ def update(player: Player, msg: Msg) -> Player
   case msg
     Msg.Pick(index) -> picked(player, index)
     Msg.Toggle ->
-      return picked(player, [player.current, 0].max.unwrap!) if player.current < 0 or player.problem != ""
+      return begun(player, player.current, player.position) if player.problem != ""
+      return picked(player, 0) if player.current < 0
 
       asked(player.with(playing: not player.playing), [Order.Play(not player.playing)])
     Msg.Seek(second) -> asked(player.with(position: second), [Order.Seek(second)])
@@ -87,17 +89,19 @@ end
 
 def asked(player: Player, orders: List[Order]) -> Player = player.with(orders: player.orders + orders)
 
-def picked(player: Player, index: Int) -> Player
+def picked(player: Player, index: Int) -> Player = begun(player, index, 0.0)
+
+def begun(player: Player, index: Int, second: Float) -> Player
   return player if index < 0 or index >= player.tracks.size
 
-  started = player.with(current: index, playing: true, position: 0.0, length: 0.0, problem: "")
-  asked(started, [Order.Start(player.tracks[index].path)])
+  started = player.with(current: index, playing: true, position: second, length: 0.0, problem: "")
+  asked(started, [Order.Start(player.tracks[index].path, second)])
 end
 
-# What the sound said is old when more orders wait for it.
+# What the sound said is old when more orders wait for it, and it has no track after a problem.
 def heard(player: Player, result: Result[Status]) -> Player
   case result
-    ok(status) if player.orders.empty? ->
+    ok(status) if player.orders.empty? and player.problem == "" ->
       now = player.with(position: status.position, length: status.length)
       return now if not (status.ended and player.playing)
       return picked(now, player.current + 1) if player.current + 1 < player.tracks.size
@@ -111,7 +115,7 @@ end
 
 def start?(order: Order) -> Bool
   case order
-    Order.Start(_) -> true
+    Order.Start(_, _) -> true
     _ -> false
   end
 end

@@ -238,8 +238,9 @@ class PlayerTest(WindowTest):
         program = self.start("Player", self.PLAYER, pathlib.Path(folder, "0000 broken.mp3"), size=self.SIZE)
         self.assertEqual(self.says_why(program), (0, ""))
 
-    @unittest.skipUnless(os.environ.get("CI"), "only for a machine with no sound output")
     def test_a_machine_with_no_sound_says_why(self):
+        # hidden.sh leaves no device to find.
+        self.assertEqual(os.environ.get("ALSA_CONFIG_PATH"), "/dev/null")
         folder = self.folder(["1.wav"])
         env = {name: value for name, value in os.environ.items() if name != "PLAYER_SILENT"}
         program = self.start("Player", self.PLAYER, pathlib.Path(folder, "1.wav"), size=self.SIZE, env=env)

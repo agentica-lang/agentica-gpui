@@ -30,7 +30,7 @@ def run(path: String) -> Result[Player]
   start = try opened(path)
   screen = try Gpui.open("Player", width: 960, height: 640)
   # For a machine with no sound, such as the one of a test.
-  sound = Playback.start(System.env("PLAYER_SILENT").ok?)
+  sound = Playback.start(Playback.device(System.env("PLAYER_SILENT").ok?))
   art = try Path.resolve("#{System.program_name()}/../art")
   last = Ui.run(
     screen,

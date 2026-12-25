@@ -1,10 +1,11 @@
+import Audio from "pkg/audio/audio"
 import Playback from "../playback"
 import {Remedy} from "../playback"
 import {Order} from "../model"
 
 def test_a_seek_after_the_end_of_a_track_plays_from_there() -> Result[Void]
-  sound = Playback.start(true)
-  try Playback.perform(sound, [Order.Start(try silence())])
+  sound = Playback.start(Playback.device(true))
+  try Playback.perform(sound, [Order.Start(try silence(), 0.0)])
   Task.sleep(1500)
   try Test.eq((try Playback.perform(sound, [Order.Look])).ended, true)
   try Playback.perform(sound, [Order.Seek(0.2)])
@@ -20,13 +21,56 @@ def test_a_seek_after_the_end_of_a_track_plays_from_there() -> Result[Void]
   ok()
 end
 
-def test_a_file_that_cannot_be_played_does_not_stop_the_next_one() -> Result[Void]
-  sound = Playback.start(true)
-  failed = Playback.perform(sound, [Order.Start("/nowhere.wav")])
-  try Test.assert(not failed.ok?, "nothing plays")
-  try Test.eq((try Playback.perform(sound, [Order.Start(try silence())])).length, 1.0)
+def test_a_file_that_cannot_be_played_leaves_nothing_open() -> Result[Void]
+  outputs: Channel[Audio.Output] = Channel.new(9)
+  sound = Playback.start(faulty(outputs, no_failure()))
+  good = Order.Start(try silence(), 0.0)
+  try Playback.perform(sound, [good])
+  try Test.assert(not Playback.perform(sound, [Order.Start("/nowhere.wav", 0.0)]).ok?, "nothing plays")
+  after = try Playback.perform(sound, [Order.Play(true), Order.Seek(0.5), Order.Look])
+  try Test.eq(after.length, 0.0)
+  try Test.eq((try Playback.perform(sound, [good])).length, 1.0)
+  try Test.eq(closed(outputs), [true, true, false])
   Playback.stop(sound)
   Test.assert(not Task.alive?(sound.task), "the sound goes on")
+end
+
+def test_a_play_that_fails_goes_on_with_a_new_output() -> Result[Void]
+  outputs: Channel[Audio.Output] = Channel.new(9)
+  failures = no_failure()
+  sound = Playback.start(faulty(outputs, failures))
+  try Playback.perform(sound, [Order.Start(try silence(), 0.0), Order.Play(false), Order.Seek(0.5)])
+  try failures.send("audio.no_device", 0)
+  status = try Playback.perform(sound, [Order.Play(true)])
+  try Test.assert(status.position >= 0.5 and not status.ended, "it is at #{status.position}")
+  try Test.eq(closed(outputs), [true, false])
+
+  # The new output does not play either.
+  try failures.send("audio.no_device", 0)
+  try failures.send("audio.no_device", 0)
+  try Test.assert(not Playback.perform(sound, [Order.Play(true)]).ok?, "it plays")
+  try Test.eq(closed(outputs), [true])
+  Playback.stop(sound)
+  ok()
+end
+
+def test_a_device_that_takes_no_sound_gets_two_remedies_and_no_more() -> Result[Void]
+  outputs: Channel[Audio.Output] = Channel.new(9)
+  mute = faulty(outputs, no_failure()).with(playing: ->(_track: Audio.Track) { false })
+  sound = Playback.start(mute)
+  try Playback.perform(sound, [Order.Start(try silence(), 0.0), Order.Look, Order.Look])
+  try Test.eq(closed(outputs), [true, false])
+  try Test.assert(not Playback.perform(sound, [Order.Look]).ok?, "it goes on")
+  Playback.stop(sound)
+  Test.assert(outputs.empty?, "it opens one more")
+end
+
+def test_a_sound_task_that_crashes_says_so_and_ends() -> Result[Void]
+  crash = Playback.device(true).with(open: &broken)
+  sound = Playback.start(crash)
+  try Test.assert(not Playback.perform(sound, [Order.Start("/a.wav", 0.0)]).ok?, "it plays")
+  Playback.stop(sound)
+  ok()
 end
 
 def test_a_lost_device_gets_one_play_and_one_new_output() -> Result[Void]
@@ -38,6 +82,44 @@ def test_a_lost_device_gets_one_play_and_one_new_output() -> Result[Void]
 end
 
 private
+
+def no_failure() -> Channel[String]
+  failures: Channel[String] = Channel.new(9)
+  failures
+end
+
+def broken() -> Result[Audio.Output]
+  outputs: List[Audio.Output] = []
+  ok(outputs[0])
+end
+
+# Silent outputs, which it hands to the test. Each word of `failures` makes one play fail.
+def faulty(outputs: Channel[Audio.Output], failures: Channel[String]) -> Playback.Device
+  Playback.Device(
+    open: -> {
+      output = try Audio.open_silent()
+      try outputs.send(output, 0)
+      ok(output)
+    },
+    play: ->(track: Audio.Track) {
+      case failures.recv(0)
+        ok(failure) -> error(failure)
+        error(_) -> Audio.play(track)
+      end
+    },
+    playing: &Audio.playing?,
+  )
+end
+
+# Whether each output that was opened since the last call is closed.
+def closed(outputs: Channel[Audio.Output]) -> List[Bool]
+  found: List[Bool] = []
+  while not outputs.empty?
+    found = found.push(Native.closed?(outputs.recv(0).unwrap!))
+  end
+
+  found
+end
 
 # A WAV file of one second: 8,000 samples of one byte.
 def silence() -> Result[String]
