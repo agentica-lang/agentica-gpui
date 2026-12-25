@@ -1,18 +1,21 @@
 //! The one place that enters GPUI's loop. It runs on a thread of its own here; macOS will need the main thread.
 
+use std::ffi::OsString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
 use gpui::{
-    App, AppContext, Bounds, GraphicalEnvironment, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+    App, AppContext, Bounds, GraphicalEnvironment, QuitMode, TitlebarOptions, WindowBounds, WindowOptions,
+    WindowingModes, px, size,
 };
 
 use crate::link::{Link, Order};
 use crate::view::View;
 
 const LARGEST: i64 = 16_384;
+const STACK: usize = 16 << 20;
 
 pub struct Window {
     pub link: Arc<Link>,
@@ -26,7 +29,8 @@ impl Window {
             return Err(format!("a window cannot be {width} by {height}"));
         }
         let display = GraphicalEnvironment::detect();
-        if display.wayland_display.is_none() && display.x11_display.is_none() {
+        let is_set = |name: &Option<OsString>| name.as_ref().is_some_and(|name| !name.is_empty());
+        if !is_set(&display.wayland_display) && !is_set(&display.x11_display) {
             return Err("there is no display: neither WAYLAND_DISPLAY nor DISPLAY is set".to_string());
         }
 
@@ -35,6 +39,7 @@ impl Window {
         let shared = link.clone();
         let thread = std::thread::Builder::new()
             .name("gpui".to_string())
+            .stack_size(STACK)
             .spawn(move || {
                 let (failed, closing) = (opened.clone(), shared.clone());
                 let ran = catch_unwind(AssertUnwindSafe(|| run(title, width as f32, height as f32, shared, opened)));
@@ -62,11 +67,15 @@ impl Drop for Window {
 }
 
 fn run(title: String, width: f32, height: f32, link: Arc<Link>, opened: Sender<Result<(), String>>) {
-    gpui_platform::application().with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+    // At its start GPUI takes XDG_ACTIVATION_TOKEN and WAYLAND_SOCKET out of the environment, when they are set, beside
+    // the threads of the VM: open the window before the work that reads the environment.
+    let app = gpui_platform::linux(WindowingModes::WAYLAND | WindowingModes::X11);
+    app.with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         let closing = link.clone();
-        cx.on_window_closed(move |cx, _| {
+        // Ends the task below, which holds the app, and it ends the loop.
+        cx.on_window_closed(move |_, _| {
             closing.close();
-            cx.quit();
+            closing.quit();
         })
         .detach();
 

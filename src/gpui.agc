@@ -44,12 +44,12 @@ end
 
 def next_event(window: Window, signal: Int, ms: Int) -> Result[Optional[Ui.Event[Int]]]
   found = try event_of(said(window))
-  return ok(found) if found.some?
+  return ok(found) if found.some? or ms <= 0
 
   case Native.wait_readable(signal, ms)
     ok(_) -> event_of(said(window))
-    error(e) if e.message == "native: timed out" -> ok(none)
-    error(e) -> error(e.message)
+    error(e) if e.is_a?("native.timeout") -> ok(none)
+    error(e) -> error(e)
   end
 end
 

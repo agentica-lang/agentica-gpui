@@ -11,6 +11,9 @@ const STRONG: i64 = 2;
 const MIDDLE: i64 = 4;
 const END: i64 = 8;
 
+/// GPUI draws a tree by recursion: the stack in `thread.rs` holds one this deep.
+const DEEPEST: usize = 200;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Row,
@@ -82,14 +85,17 @@ pub struct Node {
 
 pub fn tree(lines: Vec<Line>) -> Result<Node, String> {
     let mut lines = (0..).zip(lines);
-    let root = node(&mut lines, 0, 0)?;
+    let root = node(&mut lines, 0, 0, 1)?;
     match lines.next() {
         Some((number, _)) => Err(format!("line {number} is outside the tree")),
         None => Ok(root),
     }
 }
 
-fn node(lines: &mut impl Iterator<Item = (i64, Line)>, parent: u64, index: i64) -> Result<Node, String> {
+fn node(lines: &mut impl Iterator<Item = (i64, Line)>, parent: u64, index: i64, depth: usize) -> Result<Node, String> {
+    if depth > DEEPEST {
+        return Err(format!("the tree is deeper than {DEEPEST}"));
+    }
     let (number, line) = lines.next().ok_or("the tree ends before its last widget")?;
     let kind = usize::try_from(line.kind).ok().and_then(|at| KINDS.get(at)).copied();
     let kind = kind.ok_or_else(|| format!("line {number} has the unknown kind {}", line.kind))?;
@@ -117,7 +123,7 @@ fn node(lines: &mut impl Iterator<Item = (i64, Line)>, parent: u64, index: i64) 
         },
         fills: line.fills,
         value: line.value,
-        children: (0..line.children).map(|index| node(lines, place, index)).collect::<Result<_, _>>()?,
+        children: (0..line.children).map(|index| node(lines, place, index, depth + 1)).collect::<Result<_, _>>()?,
         texts: line.texts.into_iter().map(SharedString::from).collect(),
     })
 }
@@ -168,5 +174,13 @@ mod tests {
         assert!(tree(vec![line(14, 0, &[])]).is_err());
         assert!(tree(vec![line(-1, 0, &[])]).is_err());
         assert!(tree(vec![line(6, 0, &[])]).is_err());
+
+        let nested = |depth: usize| {
+            let mut lines: Vec<_> = (1..depth).map(|_| line(2, 1, &[])).collect();
+            lines.push(line(3, 0, &[]));
+            tree(lines)
+        };
+        assert!(nested(DEEPEST).is_ok());
+        assert_eq!(nested(DEEPEST + 1), Err("the tree is deeper than 200".to_string()));
     }
 }

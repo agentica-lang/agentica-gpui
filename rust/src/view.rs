@@ -70,6 +70,9 @@ impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         let page = div().size_full().p_4().bg(theme.back).text_color(theme.text).text_sm();
+        let page = page
+            .on_mouse_up(MouseButton::Left, cx.listener(|view, _, _, _| view.dragged = None))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|view, _, _, _| view.dragged = None));
         let Some(Picture { root, version, .. }) = self.picture.clone() else { return page };
         let painter = Painter { view: self, theme, version, entity: cx.entity() };
         let fills = root.fills || matches!(root.kind, Kind::Col | Kind::Scroll | Kind::Web);
@@ -269,13 +272,9 @@ impl Painter<'_> {
                 }
             });
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                if phase != DispatchPhase::Bubble || view.read(cx).dragged != Some(target.place) {
-                    return;
+                if phase == DispatchPhase::Bubble && view.read(cx).dragged == Some(target.place) {
+                    view.update(cx, |view, cx| view.slide(target, value, at(event.position.x), cx));
                 }
-                view.update(cx, |view, cx| match event.dragging() {
-                    true => view.slide(target, value, at(event.position.x), cx),
-                    false => view.dragged = None,
-                });
             });
         };
         canvas(|bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal), paint).size_full()
