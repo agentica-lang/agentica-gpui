@@ -1,20 +1,27 @@
-import Sound from "../sound"
-import {Order} from "../sound"
+import Playback from "../playback"
+import {Order} from "../model"
 
 def test_a_seek_after_the_end_of_a_track_plays_from_there() -> Result[Void]
-  player = try Sound.open(true)
-  try Sound.perform(player, [Order.Start(try silence())])
+  sound = Playback.start(true)
+  try Playback.perform(sound, [Order.Start(try silence())])
   Task.sleep(1500)
-  try Test.eq((try Sound.perform(player, [Order.Look])).ended, true)
-  try Sound.perform(player, [Order.Seek(0.2)])
+  try Test.eq((try Playback.perform(sound, [Order.Look])).ended, true)
+  try Playback.perform(sound, [Order.Seek(0.2)])
   Task.sleep(300)
-  playing = try Sound.perform(player, [Order.Look])
+  playing = try Playback.perform(sound, [Order.Look])
   try Test.eq(playing.ended, false)
   try Test.assert(playing.position > 0.2, "it stays at #{playing.position}")
 
-  try Sound.perform(player, [Order.Play(false), Order.Seek(0.5)])
+  try Playback.perform(sound, [Order.Play(false), Order.Seek(0.5)])
   Task.sleep(200)
-  Test.eq((try Sound.perform(player, [Order.Look])).position, 0.5)
+  Test.eq((try Playback.perform(sound, [Order.Look])).position, 0.5)
+end
+
+def test_a_file_that_cannot_be_played_does_not_stop_the_next_one() -> Result[Void]
+  sound = Playback.start(true)
+  failed = Playback.perform(sound, [Order.Start("/nowhere.wav")])
+  try Test.assert(not failed.ok?, "nothing plays")
+  Test.eq((try Playback.perform(sound, [Order.Start(try silence())])).length, 1.0)
 end
 
 private

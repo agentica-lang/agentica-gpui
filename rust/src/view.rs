@@ -6,11 +6,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, Context, CursorStyle, DispatchPhase, Div, ElementId, Entity, FontWeight, Hitbox, HitboxBehavior,
+    App, Bounds, Context, CursorStyle, DispatchPhase, Div, ElementId, Entity, ExternalPaths, FontWeight, Hitbox, HitboxBehavior,
     ListSizingBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, Rgba, Role, SharedString,
     Stateful, Window, canvas, div, fill, point, prelude::*, px, relative, size, svg, uniform_list,
 };
 
+use crate::files::dropped;
 use crate::image::{Images, Load, room};
 use crate::link::{Link, Picture};
 use crate::theme::Theme;
@@ -76,7 +77,8 @@ impl Render for View {
         let page = div().size_full().p_4().bg(theme.back).text_color(theme.text).text_sm();
         let page = page
             .on_mouse_up(MouseButton::Left, cx.listener(|view, _, _, _| view.dragged = None))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|view, _, _, _| view.dragged = None));
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|view, _, _, _| view.dragged = None))
+            .on_drop(cx.listener(|view, paths: &ExternalPaths, window, _| view.link.dropped(dropped(paths, window))));
         let Some(Picture { root, version, .. }) = self.picture.clone() else { return page };
         self.images.load(&root, window, cx);
         let painter = Painter { view: self, theme, version, entity: cx.entity() };

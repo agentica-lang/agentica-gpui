@@ -5,7 +5,7 @@ import Ui from "pkg/ui/ui"
 import {Node} from "pkg/ui/ui"
 import Model from "model"
 import {Msg, Player} from "model"
-import Sound from "sound"
+import Playback from "playback"
 
 def main() -> Void
   args = System.args()
@@ -28,12 +28,12 @@ TICK_MS = 500
 
 def run(path: String) -> Result[Player]
   start = try opened(path)
-  screen = try Gpui.open("Player", width: 960, height: 640)
+  window = try Gpui.open("Player", width: 960, height: 640)
   # For a machine with no sound, such as the one of a test.
-  sound = try Sound.open(System.env("PLAYER_SILENT").ok?)
+  sound = Playback.start(System.env("PLAYER_SILENT").ok?)
   art = try Path.resolve("#{System.program_name()}/../art")
   Ui.run(
-    screen,
+    window.screen,
     Ui.App(
       model: start,
       update: ->(player: Player, msg: Msg) { update(sound, player, msg) },
@@ -56,20 +56,20 @@ def opened(path: String) -> Result[Player]
   end
 end
 
-def subscriptions(player: Player) -> List[Ui.Sub[Msg, Int]]
+def subscriptions(player: Player) -> List[Ui.Sub[Msg, Gpui.Event]]
   return [Ui.Sub.Tick(TICK_MS, Msg.Tick)] if player.playing
 
   []
 end
 
 # Gives the orders of the model to the sound, one list at a time.
-def update(sound: Sound.Player, player: Player, msg: Msg) -> Ui.Step[Player, Msg]
+def update(sound: Channel[Playback.Request], player: Player, msg: Msg) -> Ui.Step[Player, Msg]
   after = Model.update(player, msg)
   return Ui.Step(model: after) if after.busy or after.orders.empty?
 
   Ui.Step(
     model: after.with(busy: true, orders: []),
-    cmds: [Ui.Cmd.Run(-> { Msg.Heard(Sound.perform(sound, after.orders)) })],
+    cmds: [Ui.Cmd.Run(-> { Msg.Heard(Playback.perform(sound, after.orders)) })],
   )
 end
 

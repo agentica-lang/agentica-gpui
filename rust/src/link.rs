@@ -5,15 +5,17 @@ use std::future::poll_fn;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Poll, Waker};
 use std::time::{Duration, Instant};
 
-use crate::gpui_window_native::Said;
+use crate::files::{Dialog, check};
+use crate::gpui_window_native::{Question, Said};
 use crate::tree::Node;
 
 /// How long an app has to end by itself once its window is closed.
 const GRACE: Duration = Duration::from_secs(1);
+const CLOSED: &str = "the window is closed";
 
 /// A tree to show. A tree equal to the last one has the same `root`.
 #[derive(Clone)]
@@ -25,6 +27,7 @@ pub struct Picture {
 
 pub enum Order {
     Show(Picture),
+    Ask(Question, Arc<Dialog>),
     Quit,
 }
 
@@ -44,6 +47,8 @@ struct State {
     events: VecDeque<Said>,
     serial: i64,
     closed: Option<Instant>,
+    questions: VecDeque<(Question, Arc<Dialog>)>,
+    asked: Vec<Weak<Dialog>>,
 }
 
 impl Link {
@@ -76,7 +81,25 @@ impl Link {
     pub fn quit(&self) {
         let mut state = self.state();
         state.quit = true;
+        // The window may let go of its dialogs with no word.
+        for dialog in state.asked.drain(..).filter_map(|dialog| dialog.upgrade()) {
+            dialog.give(Err(CLOSED.to_string()));
+        }
         wake(state);
+    }
+
+    pub fn ask(&self, question: Question) -> Result<Arc<Dialog>, String> {
+        check(&question)?;
+        let dialog = Arc::new(Dialog::new().map_err(|error| error.to_string())?);
+        let mut state = self.state();
+        if state.quit {
+            return Err(CLOSED.to_string());
+        }
+        state.asked.retain(|dialog| dialog.strong_count() > 0);
+        state.asked.push(Arc::downgrade(&dialog));
+        state.questions.push_back((question, dialog.clone()));
+        wake(state);
+        Ok(dialog)
     }
 
     /// The next thing for the window to do. Of the trees that came together it gives the last one.
@@ -85,6 +108,9 @@ impl Link {
             let mut state = self.state();
             if state.quit {
                 return Poll::Ready(Order::Quit);
+            }
+            if let Some((question, dialog)) = state.questions.pop_front() {
+                return Poll::Ready(Order::Ask(question, dialog));
             }
             if state.fresh
                 && let Some(picture) = state.picture.clone()
@@ -111,6 +137,12 @@ impl Link {
         serial
     }
 
+    pub fn dropped(&self, paths: Vec<String>) {
+        if !paths.is_empty() {
+            self.tell(&mut self.state(), Said::Dropped(paths));
+        }
+    }
+
     pub fn close(&self) {
         let mut state = self.state();
         if state.closed.is_none() {
@@ -129,7 +161,7 @@ impl Link {
             return Ok(event);
         }
         match state.closed {
-            Some(at) if at.elapsed() >= GRACE => Err("the window is closed".to_string()),
+            Some(at) if at.elapsed() >= GRACE => Err(CLOSED.to_string()),
             _ => Ok(Said::Nothing),
         }
     }

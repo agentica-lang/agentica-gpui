@@ -1,7 +1,5 @@
 ## What the player shows and how a message changes it, with no window and no sound.
 
-import {Order, Status} from "sound"
-
 FORMATS = [".mp3", ".flac", ".wav"]
 
 struct Track
@@ -20,6 +18,21 @@ struct Player
   problem: String = ""
   orders: List[Order] = []
   busy: Bool = false
+end
+
+## `length` and `position` are in seconds, and zero with no track.
+struct Status
+  length: Float
+  position: Float
+  ended: Bool
+end
+
+enum Order
+  Start(String)
+  Play(Bool)
+  Seek(Float)
+  Volume(Float)
+  Look
 end
 
 enum Msg

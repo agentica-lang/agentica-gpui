@@ -8,7 +8,7 @@ LAST = 200
 
 def main() -> Void
   folder = System.args()[0]
-  app: Ui.App[Int, Int, Int] = Ui.App(
+  app: Ui.App[Int, Int, Gpui.Event] = Ui.App(
     model: 0,
     update: ->(shown: Int, msg: Int) { Ui.Step(model: shown + msg) },
     view: ->(shown: Int) { view(folder, shown) },
@@ -16,7 +16,7 @@ def main() -> Void
   )
 
   case Gpui.open("Flips", width: 400, height: 640)
-    ok(screen) -> puts(Ui.run(screen, app))
+    ok(window) -> puts(Ui.run(window.screen, app))
     error(e) -> IO.warn(e.message)
   end
 end
@@ -27,7 +27,7 @@ def view(folder: String, shown: Int) -> Node[Int]
   Node.Col([Ui.button("Start", 1), Ui.image("#{folder}/#{shown}.png")])
 end
 
-def ticks(shown: Int) -> List[Ui.Sub[Int, Int]]
+def ticks(shown: Int) -> List[Ui.Sub[Int, Gpui.Event]]
   return [Ui.Sub.Tick(10, 1)] if shown > 0 and shown < LAST
 
   []
