@@ -1,6 +1,5 @@
-import {Msg, Player, Track} from "../model"
+import {Msg, Order, Player, Status, Track} from "../model"
 import Model from "../model"
-import {Order, Status} from "../sound"
 
 def test_keeps_the_audio_files_with_any_name() -> Result[Void]
   names = ["01 Canción 🎵.mp3", "B.FLAC", "cover.jpg", "notes.wav.txt", "ñ.wav"]

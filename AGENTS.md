@@ -15,7 +15,7 @@ rust/src/svg.rs          which SVG files are safe to draw
 rust/src/theme.rs        the colors, light and dark
 rust/src/gpui_window_native.rs   made by native-gen from src/gpui.agc
 examples/counter.agc     the example of the README
-examples/player/         the music player: model.agc is pure, sound.agc and native/ are its sound (miniaudio), art/ its pictures
+examples/player/         the music player: model.agc is pure, playback.agc has the sound (package `audio`), art/ its pictures
 test/test_window.py      real windows on a virtual display; test/display.py is its mouse and camera
 ```
 
@@ -23,8 +23,7 @@ test/test_window.py      real windows on a virtual display; test/display.py is i
 
 - `make build` builds the native library into `native/` (needs Rust; `rust-toolchain.toml` has the version).
 - `make check` (format, generated files, types, clippy), `make unit`, `make window`, and `make test` for all.
-- After a change of an `extern module` block, `make build`, and for the player
-  `agentica deps/native-gen/cli.agc examples/player/sound.agc --output examples/player/native/sound_native.h`.
+- After a change of an `extern module` block, `make build`.
 
 ## Rules
 

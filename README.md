@@ -66,7 +66,7 @@ It follows the light or dark theme of the system. A tree may be 200 nested widge
 
 ## The player
 
-`examples/player` plays the MP3, FLAC and WAV files of a folder, or one file and then the ones after it, with [miniaudio](https://miniaud.io):
+`examples/player` plays the MP3, FLAC and WAV files of a folder, or one file and then the ones after it, with the package [`audio`](https://www.agentica-lang.com/packages/audio/). With no sound output it opens, and says so when a track plays:
 
 ```sh
 make build
@@ -84,7 +84,7 @@ ffmpeg -framerate 24 -i /tmp/ribbons/%03d.png -c:v libwebp_anim -quality 82 -com
 
 ## Build
 
-Needs Agentica 0.49.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`), a C compiler, `curl` and, on Debian or Ubuntu:
+Needs Agentica 0.49.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`), a C compiler and, on Debian or Ubuntu:
 
 ```sh
 sudo apt install pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
