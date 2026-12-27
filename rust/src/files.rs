@@ -86,7 +86,11 @@ pub fn ask(question: &Question, dialog: Arc<Dialog>, cx: &mut App) {
         dialog.give(match chosen {
             Ok(Ok(paths)) => paths.into_iter().map(text).collect(),
             Ok(Err(error)) => {
-                Err(format!("the system shows no file dialog, which needs xdg-desktop-portal: {error:#}"))
+                #[cfg(target_os = "macos")]
+                let why = "the system shows no file dialog";
+                #[cfg(not(target_os = "macos"))]
+                let why = "the system shows no file dialog, which needs xdg-desktop-portal";
+                Err(format!("{why}: {error:#}"))
             }
             Err(_) => Err("the window is closed".to_string()),
         });

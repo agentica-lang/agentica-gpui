@@ -5,7 +5,7 @@ use std::future::poll_fn;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Poll, Waker};
 use std::time::{Duration, Instant};
 
@@ -40,6 +40,9 @@ pub struct Link {
     state: Mutex<State>,
     bell: UnixStream,
     ringer: UnixStream,
+    /// What the loop said of opening the window, once it knows.
+    opened: Mutex<Option<Result<(), String>>>,
+    opening: Condvar,
 }
 
 #[derive(Default)]
@@ -63,7 +66,29 @@ impl Link {
         let (bell, ringer) = UnixStream::pair()?;
         bell.set_nonblocking(true)?;
         ringer.set_nonblocking(true)?;
-        Ok(Link { state: Mutex::default(), bell, ringer })
+        Ok(Link { state: Mutex::default(), bell, ringer, opened: Mutex::default(), opening: Condvar::new() })
+    }
+
+    /// Says, once, whether the loop opened the window.
+    pub fn opened(&self, result: Result<(), String>) {
+        {
+            let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+            if opened.is_none() {
+                *opened = Some(result);
+            }
+        }
+        self.opening.notify_all();
+    }
+
+    /// Waits until the loop says whether it opened the window.
+    pub fn wait_opened(&self) -> Result<(), String> {
+        let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if let Some(result) = &*opened {
+                return result.clone();
+            }
+            opened = self.opening.wait(opened).unwrap_or_else(PoisonError::into_inner);
+        }
     }
 
     pub fn signal(&self) -> i64 {

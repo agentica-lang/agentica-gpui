@@ -1,6 +1,6 @@
 # agentica-gpui
 
-Native windows for [Agentica](https://github.com/agentica-lang/agentica) apps, on Linux. An app is written with [`ui`](https://www.agentica-lang.com/packages/ui/) (a model, an `update` and a `view`), and this package shows it in a window drawn with [GPUI](https://github.com/zed-industries/gpui).
+Native windows for [Agentica](https://github.com/agentica-lang/agentica) apps, on Linux and on macOS (Intel, x86_64). An app is written with [`ui`](https://www.agentica-lang.com/packages/ui/) (a model, an `update` and a `view`), and this package shows it in a window drawn with [GPUI](https://github.com/zed-industries/gpui).
 
 ![The music player of examples/player, dark](docs/player.png)
 
@@ -99,6 +99,8 @@ cd examples/player
 agentica player.agc [PATH]
 ```
 
+or, from the root, `make player` (with `make player ARGS=[PATH]`). On macOS that opens the window on the desktop (built and run with Agentica 0.50.0 or later).
+
 `PATH` is a folder, a file, which plays with the rest of its own folder after it, or an `.m3u8` list. With no path it opens empty.
 
 - The buttons above the list open files or a list, open a folder, save the list and clear it. What is opened takes the place of the list and plays. The x of a row takes it off the list, never off the disk.
@@ -120,15 +122,15 @@ ffmpeg -framerate 24 -i /tmp/ribbons/%03d.png -c:v libwebp_anim -quality 82 -com
 
 ## Build
 
-Needs Agentica 0.49.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`), a C compiler and, on Debian or Ubuntu:
+Needs Agentica 0.50.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`; put rustup's `cargo` before a MacPorts or system one in `PATH` — the `Makefile` does it when `~/.cargo/bin/cargo` is there, and the other cargo need not be removed), a C compiler and, on Debian or Ubuntu:
 
 ```sh
 sudo apt install pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
 ```
 
-`make build` puts the native library, about 29 MB, in `native/`. The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL.
+`make build` puts the native library, about 29 MB, in `native/` (`libgpui_window.so` on Linux, `libgpui_window.dylib` on macOS). The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL, on Linux; on macOS it needs a desktop session of the Mac (GPUI's loop runs on its main thread there, which Agentica gives it with a `main def`).
 
-`make test` runs all the tests. The ones with windows use a virtual display and need `python3`, `xvfb`, `xauth`, `libxtst6` and `mesa-vulkan-drivers`.
+`make test` runs all the tests. The ones with windows use a virtual display on Linux and need `python3`, `xvfb`, `xauth`, `libxtst6` and `mesa-vulkan-drivers`; on macOS they are skipped (`make window` says so), and `make check unit` is the test of the build, with `make player` as the check of a real window.
 
 ## Use it in an app
 
@@ -147,7 +149,7 @@ Then `import Gpui from "pkg/gpui/gpui"`.
 - A drop on X11 from a program that is slower to give the list of files than the user is to let go: with GPUI 0.3.0 the files come at the next click, and the drop after it is lost.
 - Drops on Wayland are not tested. One that ends before the list was read is lost.
 - Text fields and web pages: the window shows a line that says so.
-- macOS and Windows.
+- Windows. macOS is supported on Intel (x86_64); a second window in one program is not (see above).
 - The keyboard: only the mouse uses the widgets.
 - A scroll bar: a list scrolls with the wheel or the touchpad.
 - Many windows one after another in one program: GPUI 0.3.0 keeps some idle threads of each until the program ends.

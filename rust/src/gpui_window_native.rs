@@ -176,6 +176,11 @@ pub trait GpuiWindowNative {
     type Handle: Send + Sync + 'static;
     type Dialog: Send + Sync + 'static;
     fn open_window(env: Env<'_>, title: String, width: i64, height: i64) -> Result<Result<ResourceArc<Self::Handle>, String>, Raise>;
+    /// Runs the loop of the window on the first thread of the process, which macOS needs for it. On Linux the loop
+    /// already runs since `open_window` opened it, and this returns at once.
+    fn run_loop(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<(), Raise>;
+    /// Waits until the loop has the window open, or gives the error it gave.
+    fn wait_opened(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<Result<(), String>, Raise>;
     /// The descriptor that can be read while `said` has something to give.
     fn signal(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<i64, Raise>;
     /// Shows the tree, or the last one again when `lines` is none, and gives its version.
@@ -199,6 +204,34 @@ unsafe extern "C" fn native_open_window<I: GpuiWindowNative>(
     unsafe {
         ::agentica_native::call(env, argc, argv, Mode::Dirty, types(), |env, args| {
             Ok(I::open_window(env, args.decode(0)?, args.decode(1)?, args.decode(2)?)?.encode(env))
+        })
+    }
+}
+
+unsafe extern "C" fn native_run_loop<I: GpuiWindowNative>(
+    env: *mut sys::an_env,
+    argc: core::ffi::c_int,
+    argv: *const sys::an_term,
+) -> sys::an_term {
+    // SAFETY: the VM calls it through the table of `module`, with its own env and arguments, in the
+    // row's mode.
+    unsafe {
+        ::agentica_native::call(env, argc, argv, Mode::Main, types(), |env, args| {
+            Ok(I::run_loop(env, args.decode(0)?)?.encode(env))
+        })
+    }
+}
+
+unsafe extern "C" fn native_wait_opened<I: GpuiWindowNative>(
+    env: *mut sys::an_env,
+    argc: core::ffi::c_int,
+    argv: *const sys::an_term,
+) -> sys::an_term {
+    // SAFETY: the VM calls it through the table of `module`, with its own env and arguments, in the
+    // row's mode.
+    unsafe {
+        ::agentica_native::call(env, argc, argv, Mode::Dirty, types(), |env, args| {
+            Ok(I::wait_opened(env, args.decode(0)?)?.encode(env))
         })
     }
 }
@@ -306,6 +339,8 @@ unsafe extern "C" fn native_answered<I: GpuiWindowNative>(
 pub fn module<I: GpuiWindowNative>() -> Module {
     Module::new("gpui_window")
         .function("open_window", "(String, Int, Int) -> Result[Handle]", native_open_window::<I>, Mode::Dirty)
+        .function("run_loop", "(Handle) -> Void", native_run_loop::<I>, Mode::Main)
+        .function("wait_opened", "(Handle) -> Result[Void]", native_wait_opened::<I>, Mode::Dirty)
         .function("signal", "(Handle) -> Int", native_signal::<I>, Mode::Short)
         .function("show", "(Handle, Optional[List[Line]], Int) -> Result[Int]", native_show::<I>, Mode::Short)
         .function("paint", "(Handle, List[Picture]) -> Void", native_paint::<I>, Mode::Short)

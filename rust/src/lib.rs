@@ -35,6 +35,18 @@ impl GpuiWindowNative for GpuiWindow {
         Ok(Window::open(title, width, height).map(ResourceArc::new))
     }
 
+    fn run_loop(_env: Env<'_>, window: ResourceArc<Window>) -> Result<(), Raise> {
+        let (link, title, width, height) = (window.link.clone(), window.title.clone(), window.width, window.height);
+        // The loop holds the link alone, so the free of the window when its task ends still runs and quits it.
+        drop(window);
+        crate::thread::run_main(title, width, height, link);
+        Ok(())
+    }
+
+    fn wait_opened(_env: Env<'_>, window: ResourceArc<Window>) -> Result<Result<(), String>, Raise> {
+        Ok(window.wait_opened())
+    }
+
     fn signal(_env: Env<'_>, window: ResourceArc<Window>) -> Result<i64, Raise> {
         Ok(window.link.signal())
     }
