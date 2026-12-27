@@ -178,7 +178,7 @@ pub trait GpuiWindowNative {
     fn open_window(env: Env<'_>, title: String, width: i64, height: i64) -> Result<Result<ResourceArc<Self::Handle>, String>, Raise>;
     /// Runs the loop of the window on the first thread of the process, which macOS needs for it. On Linux the loop
     /// already runs since `open_window` opened it, and this returns at once.
-    fn run_loop(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<(), Raise>;
+    fn run_loop(env: Env<'_>) -> Result<(), Raise>;
     /// Waits until the loop has the window open, or gives the error it gave.
     fn wait_opened(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<Result<(), String>, Raise>;
     /// The descriptor that can be read while `said` has something to give.
@@ -216,8 +216,8 @@ unsafe extern "C" fn native_run_loop<I: GpuiWindowNative>(
     // SAFETY: the VM calls it through the table of `module`, with its own env and arguments, in the
     // row's mode.
     unsafe {
-        ::agentica_native::call(env, argc, argv, Mode::Main, types(), |env, args| {
-            Ok(I::run_loop(env, args.decode(0)?)?.encode(env))
+        ::agentica_native::call(env, argc, argv, Mode::Main, types(), |env, _args| {
+            Ok(I::run_loop(env)?.encode(env))
         })
     }
 }
@@ -339,7 +339,7 @@ unsafe extern "C" fn native_answered<I: GpuiWindowNative>(
 pub fn module<I: GpuiWindowNative>() -> Module {
     Module::new("gpui_window")
         .function("open_window", "(String, Int, Int) -> Result[Handle]", native_open_window::<I>, Mode::Dirty)
-        .function("run_loop", "(Handle) -> Void", native_run_loop::<I>, Mode::Main)
+        .function("run_loop", "() -> Void", native_run_loop::<I>, Mode::Main)
         .function("wait_opened", "(Handle) -> Result[Void]", native_wait_opened::<I>, Mode::Dirty)
         .function("signal", "(Handle) -> Int", native_signal::<I>, Mode::Short)
         .function("show", "(Handle, Optional[List[Line]], Int) -> Result[Int]", native_show::<I>, Mode::Short)

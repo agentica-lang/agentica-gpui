@@ -22,7 +22,7 @@ end
 ## error a second later, as its screen is gone.
 def open(title: String, width: Int = 480, height: Int = 640) -> Result[Window]
   window = try open_window(title, width, height)
-  _ = Task.spawn(&run_loop, window)
+  _ = Task.spawn(&run_loop)
   try wait_opened(window)
   signal = signal(window)
   screen: Ui.Screen[Event] = Ui.Screen(
@@ -70,7 +70,7 @@ extern module "gpui_window"
   compute def open_window(title: String, width: Int, height: Int) -> Result[Handle]
   ## Runs the loop of the window on the first thread of the process, which macOS needs for it. On Linux the loop
   ## already runs since `open_window` opened it, and this returns at once.
-  main def run_loop(window: Handle) -> Void
+  main def run_loop() -> Void
   ## Waits until the loop has the window open, or gives the error it gave.
   compute def wait_opened(window: Handle) -> Result[Void]
   ## The descriptor that can be read while `said` has something to give.

@@ -21,14 +21,23 @@ const STACK: usize = 16 << 20;
 
 pub struct Window {
     pub link: Arc<Link>,
-    pub title: String,
-    pub width: i64,
-    pub height: i64,
     thread: Option<JoinHandle<()>>,
 }
 
+// AppKit can run once per process. Never pass the owner handle to the blocking main call:
+// the VM would hold it until the loop returned, preventing Drop from requesting shutdown.
+#[cfg(target_os = "macos")]
+struct Start {
+    title: String,
+    width: i64,
+    height: i64,
+    link: std::sync::Weak<Link>,
+}
+
+#[cfg(target_os = "macos")]
+static START: std::sync::OnceLock<Start> = std::sync::OnceLock::new();
+
 impl Window {
-    /// Waits until the window is there.
     pub fn open(title: String, width: i64, height: i64) -> Result<Self, String> {
         if !(1..=LARGEST).contains(&width) || !(1..=LARGEST).contains(&height) {
             return Err(format!("a window cannot be {width} by {height}"));
@@ -46,27 +55,22 @@ impl Window {
         #[cfg(not(target_os = "macos"))]
         let thread = {
             let shared = link.clone();
-            let shown = link.clone();
-            let (title, width, height) = (title.clone(), width, height);
             Some(
                 std::thread::Builder::new()
                     .name("gpui".to_string())
                     .stack_size(STACK)
-                    .spawn(move || {
-                        let ran = catch_unwind(AssertUnwindSafe(|| run(title, width as f32, height as f32, shared)));
-                        shown.close();
-                        shown.quit();
-                        if let Err(payload) = ran {
-                            let reason = payload.downcast_ref::<String>().map_or("GPUI stopped", |reason| reason);
-                            shown.opened(Err(reason.to_string()));
-                        }
-                    })
+                    .spawn(move || drive(title, width, height, shared))
                     .map_err(|error| error.to_string())?,
             )
         };
         #[cfg(target_os = "macos")]
-        let thread = None;
-        let window = Window { link, title, width, height, thread };
+        let thread = {
+            START
+                .set(Start { title, width, height, link: Arc::downgrade(&link) })
+                .map_err(|_| "macOS supports only one GPUI window per process".to_string())?;
+            None
+        };
+        let window = Window { link, thread };
         // On macOS the loop has not begun: `wait_opened` (called from `Gpui.open` after spawning it) waits for it.
         #[cfg(not(target_os = "macos"))]
         window.link.wait_opened()?;
@@ -89,26 +93,26 @@ impl Drop for Window {
     }
 }
 
-/// Runs the loop on the main thread, where macOS needs it. Elsewhere the loop already runs since `open` opened
-/// the window on its own thread, and there is nothing to do: this is the `main def` of `run_loop` in the `.agc`.
-pub fn run_main(title: String, width: i64, height: i64, link: Arc<Link>) {
+pub fn run_main() {
     #[cfg(target_os = "macos")]
+    if let Some(start) = START.get()
+        && let Some(link) = start.link.upgrade()
     {
-        // No other `main def` of this module waits while this one runs, and the window's own free quits the loop
-        // through `link`, so no main job is left for a drain here.
-        let closing = link.clone();
-        let ran = catch_unwind(AssertUnwindSafe(|| run(title, width as f32, height as f32, link)));
-        closing.close();
-        closing.quit();
-        if let Err(payload) = ran {
-            let reason = payload.downcast_ref::<String>().map_or("GPUI stopped", |reason| reason);
-            closing.opened(Err(reason.to_string()));
-        }
+        drive(start.title.clone(), start.width, start.height, link);
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (title, width, height, link);
-    }
+}
+
+fn drive(title: String, width: i64, height: i64, link: Arc<Link>) {
+    let ran = catch_unwind(AssertUnwindSafe(|| run(title, width as f32, height as f32, link.clone())));
+    // Also release the opener if GPUI returned without invoking its launch callback.
+    let reason = ran
+        .err()
+        .and_then(|p| p.downcast::<String>().ok())
+        .map(|s| *s)
+        .unwrap_or_else(|| "GPUI stopped before the window opened".to_string());
+    link.opened(Err(reason));
+    link.close();
+    link.quit();
 }
 
 fn run(title: String, width: f32, height: f32, link: Arc<Link>) {
@@ -178,4 +182,15 @@ fn run(title: String, width: f32, height: f32, link: Arc<Link>) {
         })
         .detach();
     });
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn one_window_and_owner_shutdown_without_appkit() {
+    let owner = Window::open("first".into(), 100, 100).unwrap();
+    let link = START.get().unwrap().link.upgrade().unwrap();
+    assert!(Window::open("second".into(), 100, 100).is_err());
+    drop(owner);
+    assert!(link.ask(crate::gpui_window_native::Question::Files).is_err());
+    assert!(Window::open("later".into(), 100, 100).is_err());
 }
