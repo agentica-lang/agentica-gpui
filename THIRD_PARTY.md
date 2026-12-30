@@ -9,4 +9,4 @@ This repository holds no code of others. These come with a build:
 | `agentica-native`, of [native-gen](https://github.com/agentica-lang/packages/tree/main/native-gen) 0.7.0 | the package | MIT |
 | [`audio`](https://www.agentica-lang.com/packages/audio/) 0.1.0, with [miniaudio](https://github.com/mackron/miniaudio) 0.11.26 | `examples/player` only | MIT; public domain or MIT-0 |
 
-Who gives away a built library has to add the notices of the crates that are in it.
+The archives of a release carry the notices of the crates that are in the library, in `NOTICES.txt` and `NOTICES-rust-library.html`, which `make pack` collects.

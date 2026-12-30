@@ -6,10 +6,11 @@ PYTHON ?= python3
 endif
 IN_RUST = --locked --release --manifest-path rust/Cargo.toml
 
+REPOSITORY = agentica-lang/agentica-gpui
 NATIVE_GEN = deps/native-gen/cli.agc
 SOURCES = src/gpui.agc examples/counter.agc $(wildcard test/fixtures/*.agc) examples/player/player.agc
 
-.PHONY: deps build check source clippy unit rust-test player-test window window-test test player
+.PHONY: deps build check source clippy unit rust-test player-test window window-test test player pack install-test name-release
 
 deps:
 	$(AGENTICA) install
@@ -54,6 +55,29 @@ window-test: deps
 	AGENTICA="$(AGENTICA)" test/hidden.sh $(PYTHON) test/test_after.py -v
 	AGENTICA="$(AGENTICA)" test/hidden.sh $(PYTHON) test/test_window.py -v
 endif
+
+# The archive of the library that is in native/, for a release.
+pack: deps
+	$(PYTHON) tools/release.py pack dist
+
+# An app that adds the package, with the archive in dist/ or the release that agentica.toml names.
+ifeq ($(OS),Windows_NT)
+install-test:
+	AGENTICA="$(AGENTICA)" $(PYTHON) test/test_install.py -v
+else ifeq ($(shell uname -s),Darwin)
+install-test:
+	AGENTICA="$(AGENTICA)" $(PYTHON) test/test_install.py -v
+else
+install-test:
+	AGENTICA="$(AGENTICA)" test/hidden.sh $(PYTHON) test/test_install.py -v
+endif
+
+# In agentica.toml, the libraries of the release native-VERSION in place of the files of native/.
+name-release:
+	gh release download native-$(VERSION) --repo $(REPOSITORY) --pattern '*.tar.gz' --dir dist/native-$(VERSION)
+	$(PYTHON) tools/release.py manifest https://github.com/$(REPOSITORY)/releases/download/native-$(VERSION) dist/native-$(VERSION)
+	$(AGENTICA) update
+	cd examples/player && $(AGENTICA) update
 
 # The player on this desktop, for example: make player ARGS=Music
 player: build

@@ -44,7 +44,7 @@ jobs:
           path: |
             ~/.cargo/registry
             rust/target
-          key: clippy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock', '.cargo/config.toml') }}
+          key: clippy-${{ inputs.runner }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock', '.cargo/config.toml') }}
       - run: make clippy
 
   build:
@@ -67,14 +67,16 @@ jobs:
           path: |
             ~/.cargo/registry
             rust/target
-          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock', '.cargo/config.toml') }}
+          key: build-${{ inputs.runner }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock', '.cargo/config.toml') }}
       - run: make build
       - run: git diff --exit-code rust/Cargo.lock
+      # What a release publishes, byte for byte.
+      - run: make pack
       - id: library
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: library-${{ inputs.system }}
-          path: native/
+          name: archive-${{ inputs.system }}
+          path: dist/
           if-no-files-found: error
       # The library must not need the Visual C++ redistributable.
       - if: runner.os == 'Windows'
@@ -109,9 +111,12 @@ jobs:
             libxtst6 mesa-vulkan-drivers xauth xvfb fonts-noto-color-emoji
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: library-${{ inputs.system }}
-          path: native
+          name: archive-${{ inputs.system }}
+          path: dist
+      - run: mkdir native && tar -xzf dist/*.tar.gz -C native
+      - run: make install-test
       - run: make window-test
+        if: ${{ !cancelled() }}
         env:
           PICTURES: ${{ runner.temp }}/pictures
           RUST_BACKTRACE: 1

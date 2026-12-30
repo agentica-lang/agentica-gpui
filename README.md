@@ -163,15 +163,36 @@ The CI builds and tests it on Windows Server 2025 (x86-64), with a screen that i
 
 ## Use it in an app
 
-The package is not published yet: its native file is larger than the 1 MiB that a fetched package may carry. Clone this repository beside the app, run `make build` in it, and name it by its path:
+In the folder of the app, which has an `agentica.toml`:
+
+```sh
+agentica add ui https://github.com/agentica-lang/packages --tag ui-0.3.0 --subdir ui
+agentica add gpui https://github.com/agentica-lang/agentica-gpui --tag 0.1.0
+```
+
+Then `import Gpui from "pkg/gpui/gpui"`. `agentica install` downloads the native library of the system, some 12 MB, and checks its SHA-256; it needs no Rust.
+
+| System | Library |
+|---|---|
+| Linux, x86-64 | in the release; needs glibc 2.35 or later (Ubuntu 22.04, Debian 12) |
+| macOS, Apple silicon | in the release |
+| Windows, x86-64 | in the release |
+| macOS, Intel | [from the source](#from-the-source) |
+| Linux, arm64 | not tested; the one of the release does not open there |
+
+On Linux the desktop has the other libraries that it needs. On a small system: `sudo apt install libfontconfig1 libwayland-client0 libxkbcommon-x11-0`, and a driver for Vulkan or OpenGL.
+
+The libraries are not signed by a known developer. macOS and Windows ask about files that a browser downloaded, and `agentica install` does not mark its files as such, so no question is expected. Smart App Control of Windows 11, where it is on, may refuse the library. After a download with a browser, macOS refuses it until `xattr -d com.apple.quarantine FILE`.
+
+### From the source
+
+Clone this repository beside the app, run `make build` in its `main` branch (see [Build](#build)) and name it by its path:
 
 ```toml
 [dependencies]
 gpui = { path = "../agentica-gpui" }
 ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.3.0", subdir = "ui" }
 ```
-
-Then `import Gpui from "pkg/gpui/gpui"`.
 
 ## Missing
 
@@ -181,7 +202,6 @@ Then `import Gpui from "pkg/gpui/gpui"`.
 - The keyboard: only the mouse uses the widgets.
 - A scroll bar: a list scrolls with the wheel or the touchpad.
 - Many windows one after another in one program: GPUI 0.3.0 keeps some idle threads of each until the program ends.
-- Built files to download, so that an app needs no Rust.
 
 ## License
 

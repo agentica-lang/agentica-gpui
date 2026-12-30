@@ -1,0 +1,105 @@
+"""What a user does: an app in an empty folder adds the package, gets the library of its system and opens a window.
+
+Git serves this checkout in place of GitHub. While agentica.toml names files of native/, the archive of `make pack` in
+dist/ is served in place of a release. When it names a release, the library comes from there."""
+
+import functools
+import http.server
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import release  # noqa: E402
+
+AGENTICA = shutil.which(os.environ.get("AGENTICA", "agentica"))
+OWNER = "https://github.com/agentica-lang/"
+TAG = "99.0.0"
+RUST = ["cargo", "rustc", "rustup"]
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+def path_without_rust():
+    return os.pathsep.join(folder for folder in os.environ["PATH"].split(os.pathsep)
+                           if not any(shutil.which(tool, path=folder) for tool in RUST))
+
+
+@unittest.skipUnless(release.target() in [row[1] for row in release.PUBLISHED], "no library is published for this system")
+class InstallTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.folder = pathlib.Path(folder.name).resolve()
+        self.env = {**os.environ, "PATH": path_without_rust(), "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": str(self.folder / "gitconfig")}
+        self.use_cache("cache")
+
+    def use_cache(self, name):
+        folder = self.folder / name
+        folder.mkdir()
+        # Agentica reads the second one on Windows.
+        self.env.update(XDG_CACHE_HOME=str(folder), LOCALAPPDATA=str(folder))
+
+    def run_in(self, folder, *command):
+        done = subprocess.run(command, cwd=folder, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, timeout=300)
+        self.assertEqual(done.returncode, 0, f"{command}\n{done.stdout}\n{done.stderr}")
+        return done.stdout
+
+    def serve(self, folder):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=folder))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def publish(self):
+        """This checkout as the repository of the package, with one commit and the tag."""
+        package = self.folder / "remotes" / "agentica-gpui"
+        for name in self.run_in(ROOT, "git", "ls-files", "-z").split("\0")[:-1]:
+            (package / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, package / name)
+        manifest = package / "agentica.toml"
+        text = manifest.read_text("utf-8")
+        if "url = " not in text.partition("[native.")[2]:
+            archive = ROOT / "dist" / release.archive_name(release.target())
+            self.assertTrue(archive.exists(), "run `make pack` first")
+            manifest.write_text(release.manifest(text, self.serve(archive.parent), archive.parent), "utf-8", newline="\n")
+        (self.folder / "gitconfig").write_text(
+            f'[url "{package.parent.as_uri()}/agentica-gpui"]\n\tinsteadOf = {OWNER}agentica-gpui\n', "utf-8")
+        self.run_in(package, "git", "init", "-q")
+        self.run_in(package, "git", "add", ".")
+        self.run_in(package, "git", "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", TAG)
+        self.run_in(package, "git", "tag", TAG)
+
+    def test_an_app_with_no_rust_installs_the_package_and_opens_a_window(self):
+        self.assertFalse([tool for tool in RUST if shutil.which(tool, path=self.env["PATH"])])
+        self.publish()
+        app = self.folder / "app"
+        app.mkdir()
+        (app / "agentica.toml").write_text('name = "app"\n', "utf-8")
+        source = (ROOT / "test/fixtures/installed.agc").read_text("utf-8")
+        (app / "app.agc").write_text(source.replace('"../../src/gpui"', '"pkg/gpui/gpui"'), "utf-8", newline="\n")
+        self.run_in(app, AGENTICA, "add", "ui", f"{OWNER}packages", "--tag", "ui-0.3.0", "--subdir", "ui")
+        self.run_in(app, AGENTICA, "add", "gpui", f"{OWNER}agentica-gpui", "--tag", TAG)
+        # The next machine has the files of the app, and nothing in its cache.
+        clone = self.folder / "clone"
+        shutil.copytree(app, clone, ignore=shutil.ignore_patterns("deps", "_build"))
+        self.use_cache("other-cache")
+        self.run_in(clone, AGENTICA, "install")
+        self.assertFalse((clone / "deps/gpui/native").exists())
+        self.assertEqual(self.run_in(clone, AGENTICA, "app.agc"), "ok(1)\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

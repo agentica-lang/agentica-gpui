@@ -1,0 +1,41 @@
+# The commit of a release, before its tag: an app installs the package with the published library, on each system.
+name: Installed
+
+on:
+  push:
+    branches: ['release/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  install:
+    name: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            sha256: 84e508e8810d7a64c9bdffad86d8e5be84196c530a87fcb05ebc8ad2519e7e87
+          - runner: macos-26
+            sha256: f7e935241ed1296ab21b02df8b6e410f3159219ee85821756b49704deb563ecf
+          - runner: windows-2025
+            sha256: 388464de2fbc554fb33ffffaab1e873b79c1155dcd8b5651651fb0abcd11d54a
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: agentica-lang/setup-agentica@2d68f4c3d20ca2c6567bf9dc2378543132f872a8 # v1.0.0
+        with:
+          version: 0.51.0
+          sha256: ${{ matrix.sha256 }}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 \
+            mesa-vulkan-drivers xauth xvfb
+      - run: make install-test
