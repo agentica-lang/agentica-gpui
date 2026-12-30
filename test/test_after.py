@@ -21,6 +21,20 @@ AFTER = [AGENTICA, str(ROOT / "test/fixtures/after.agc")]
 LEAST = 20_000
 
 
+def setUpModule():
+    if sys.platform == "darwin":
+        subprocess.run(["system_profiler", "SPDisplaysDataType"], stdout=sys.stderr, timeout=60)
+
+
+def doing(process):
+    """Where the threads of a program on macOS are, the main one first."""
+    if sys.platform != "darwin":
+        return ""
+    sampled = subprocess.run(["sample", str(process.pid), "2", "-file", "/dev/stdout"], capture_output=True, text=True,
+                             timeout=60)
+    return "\n".join((sampled.stdout + sampled.stderr).splitlines()[:150])
+
+
 class AfterTest(unittest.TestCase):
     def test_the_program_goes_on_and_gives_its_status(self):
         # "the loop ended" is a second `main def` that came back. On macOS, for `task`, it means that the loop of the
@@ -28,9 +42,15 @@ class AfterTest(unittest.TestCase):
         for case, said in [("size", "no window: a window cannot be 0 by 300\nthe loop ended\n"), ("quit", "ok(2)\n"),
                            ("task", "ok(2)\nthe loop ended\n"), ("cancel", "the loop ended\n")]:
             with self.subTest(case):
-                ran = subprocess.run([*AFTER, case], capture_output=True, text=True, timeout=60,
-                                     stdin=subprocess.DEVNULL)
-                self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (3, f"{said}after\n", ""))
+                with subprocess.Popen([*AFTER, case], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True) as process:
+                    try:
+                        told, errors = process.communicate(timeout=60)
+                    except subprocess.TimeoutExpired:
+                        where = doing(process)
+                        process.kill()
+                        self.fail(f"{case} does not end: {where}")
+                self.assertEqual((process.returncode, told, errors), (3, f"{said}after\n", ""))
 
 
 def red(pixel):
@@ -58,7 +78,8 @@ class MacTest(unittest.TestCase):
         end = time.monotonic() + 30
         while not check():
             if time.monotonic() > end:
-                self.fail(f"no {what}, with the windows {json.dumps(self.windows(process), indent=1)}")
+                windows = json.dumps(self.windows(process), indent=1)
+                self.fail(f"no {what}, with the windows {windows}\n{doing(process)}")
             time.sleep(0.3)
         self.assertIsNone(process.poll(), f"the program ended before: {what}")
 

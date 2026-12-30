@@ -187,6 +187,14 @@ class PlayerTest(WindowTest):
         pixels = program.display.pixels(*self.SIZE)
         return b"".join(pixels[at:at + 3 * right] for at in range(top * line, bottom * line, line))
 
+    def wait_for_no_dialog(self, program):
+        """While a dialog is open the button that opens a folder is pale, and takes no click."""
+        def button():
+            rows = self.rows(program, 36, 60)
+            return b"".join(rows[at + 3 * 830:at + 3 * 856] for at in range(0, len(rows), 3 * self.SIZE[0]))
+
+        wait_for(lambda: min(button()) < 60, "end of the dialog")
+
     def moves(self, program, top, bottom, what):
         """The left panel changes there with nobody at the mouse."""
         before = self.rows(program, top, bottom, 460)
@@ -270,9 +278,13 @@ class PlayerTest(WindowTest):
                              env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": portal.address})
         files, open_folder, keep, clear = [(x, 48) for x in (809, 843, 877, 911)]
 
-        def panel():
+        def panel(top=70, bottom=600):
             line, pixels = 3 * self.SIZE[0], program.display.pixels(*self.SIZE)
-            return b"".join(pixels[y * line + 3 * 480:(y + 1) * line] for y in range(70, 600))
+            return b"".join(pixels[y * line + 3 * 480:(y + 1) * line] for y in range(top, bottom))
+
+        # The first row is the one that plays, and has a color of its own.
+        first_row = lambda: self.rows(program, 80, 81)[3 * 600:3 * 601]
+        fifth_row = lambda: panel(94 + 4 * 35 - 15, 94 + 4 * 35 + 15)
 
         def changes(x, y, what):
             before = panel()
@@ -284,17 +296,23 @@ class PlayerTest(WindowTest):
 
         program.display.click(*files)
         wait_for(lambda: portal.asked, "dialog")
+        program.display.move(700, 620)
+        self.wait_for_no_dialog(program)
         paths = [folder / name for name in ("1.wav", "2.wav", "3 ñ #.wav")]
         program.display.drop(program.window, 700, 300, [path.as_uri() for path in paths])
         self.moves(program, 505, 526, "position of the first track")
         program.display.move(700, 620)
-        three = panel()
+        no_row, playing = fifth_row(), first_row()
         program.display.drop(program.window, 700, 300, [paths[0].as_uri(), paths[0].as_uri()])
-        wait_for(lambda: panel() != three, "two more tracks")
-        changes(911, 94 + 4 * 35, "row that left")
+        wait_for(lambda: fifth_row() != no_row, "two more tracks")
+        program.display.click(911, 94 + 4 * 35)
+        program.display.move(700, 620)
+        wait_for(lambda: fifth_row() == no_row, "row that left")
         changes(911, 94, "first row that left")
+        wait_for(lambda: first_row() == playing, "next track")
         program.display.click(*keep)
-        wait_for(lambda: saved.exists() and saved.read_text(), "list")
+        # The notice takes the place of the first row once the list is saved.
+        wait_for(lambda: first_row() != playing, "notice of the list")
         self.assertEqual(saved.read_text(), "".join(f"{line}\n" for line in ["#EXTM3U", *paths[1:], paths[0]]))
 
         paths[2].unlink()
@@ -326,6 +344,7 @@ class PlayerTest(WindowTest):
         # The mouse starts over a row, which GPUI only draws again after the mouse was over another one.
         colors = lambda: {self.rows(program, y, y + 1)[3 * 850:3 * 851] for y in range(94, 590, 35)}
         program.display.move(700, 300)
+        wait_for(lambda: len(colors()) == 2, "row with the mouse over it")
         program.display.move(470, 620)
         wait_for(lambda: len(colors()) == 1, "rows with no mouse over them")
         first = lists()[120 * 1440:]
@@ -348,6 +367,7 @@ class PlayerTest(WindowTest):
         program.display.click(877, 48)
         program.display.move(470, 620)
         wait_for(lambda: lists() == there, "the same rows")
+        self.wait_for_no_dialog(program)
         for what in ("options over the rows", "the rows back in their place"):
             now = lists()
             program.display.click(440, 607)
