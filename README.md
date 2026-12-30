@@ -165,7 +165,7 @@ The CI builds and tests it on Windows Server 2025 (x86-64), with a screen that i
 
 ## Use it in an app
 
-From the first release, 0.1.0, on, in the folder of the app, which has an `agentica.toml`:
+In the folder of the app, which has an `agentica.toml`:
 
 ```sh
 agentica add ui https://github.com/agentica-lang/packages --tag ui-0.3.0 --subdir ui
