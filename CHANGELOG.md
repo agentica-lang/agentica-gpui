@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-30
+
+The first release.
+
 - `agentica install` downloads the native library for Linux (x86-64, glibc 2.35 or later), macOS with Apple silicon and Windows (x86-64), so an app needs no Rust. On macOS with Intel the package builds from the source.
 - `GPUI_LOG=FILE` writes to a file the errors of GPUI and, on Linux and Windows, which graphics device it took.
 - `Gpui.open` works on Windows (x86-64) too, tested on Windows Server 2025. The paths of drops and dialogs have `/` there. The player reads lists with Windows drives, servers and `\` on Windows.
