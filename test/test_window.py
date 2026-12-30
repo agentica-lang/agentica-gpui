@@ -57,12 +57,12 @@ class Program:
 
     def cpu(self):
         """The seconds that the program worked in the next one."""
-        def used():
-            fields = pathlib.Path(f"/proc/{self.process.pid}/stat").read_text().rpartition(")")[2].split()
-            return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
-        before = used()
+        # The CPU clock of another process, as clock_getcpuclockid(3) numbers it. The ticks of /proc are 10 ms, and at
+        # rest the loop of GPUI and the program take as much, 60 times a second.
+        clock = ~self.process.pid << 3 | 2
+        before = time.clock_gettime(clock)
         time.sleep(1)
-        return used() - before
+        return time.clock_gettime(clock) - before
 
     def end(self):
         code = self.process.wait(20)
@@ -521,6 +521,8 @@ class CanvasTest(WindowTest):
         middle = lambda shot: shot(200, 280)
         self.shows("a frame", lambda shot: middle(shot) == self.RED)
         self.shows("another frame", lambda shot: middle(shot) == self.BLUE)
+        # The first second costs some times more.
+        time.sleep(1)
         moving = program.cpu()
         self.next()
         program.display.move(5, 5)
