@@ -12,9 +12,9 @@ hash = "sha256:beb9705c5190a8d7317d24d72f403cbd431fb8d981a24da79e9bd64e591c3b59"
 name = "native-gen"
 git = "https://github.com/agentica-lang/packages"
 subdir = "native-gen"
-tag = "native-gen-0.6.0"
-commit = "1908c5afad7b47059cc27b9271c7659ad0061dbf"
-hash = "sha256:fe2c24d565d80375887b791bbf8d89968f1af128e086b3881989ae629166d301"
+tag = "native-gen-0.7.0"
+commit = "8fae64b5baff57fe34a221fdf7acdde65c7e2d04"
+hash = "sha256:5e72f298adad575e41376482f3b4c2d535f92619e215481f2167e1ed0dfb5ea7"
 
 [[package]]
 name = "ui"

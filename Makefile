@@ -1,10 +1,11 @@
 AGENTICA ?= agentica
 PYTHON ?= python3
+IN_RUST = --locked --release --manifest-path rust/Cargo.toml
 
 NATIVE_GEN = deps/native-gen/cli.agc
-SOURCES = src/gpui.agc examples/counter.agc test/fixtures/contract.agc test/fixtures/deep.agc test/fixtures/pictures.agc test/fixtures/flips.agc test/fixtures/files.agc test/fixtures/canvas.agc examples/player/player.agc
+SOURCES = src/gpui.agc examples/counter.agc $(wildcard test/fixtures/*.agc) examples/player/player.agc
 
-.PHONY: deps build check unit window test
+.PHONY: deps build check source clippy unit rust-test player-test window window-test test player
 
 deps:
 	$(AGENTICA) install
@@ -14,19 +15,40 @@ deps:
 build: deps
 	$(AGENTICA) $(NATIVE_GEN) build src/gpui.agc
 
-check: deps
+check: source clippy
+
+source: deps
 	$(AGENTICA) fmt --check src test examples
 	$(AGENTICA) $(NATIVE_GEN) build src/gpui.agc --check
 	for file in $(SOURCES); do $(AGENTICA) check $$file || exit 1; done
 	cd rust && cargo fmt --check
-	cargo clippy --locked --release --all-targets --manifest-path rust/Cargo.toml -- -D warnings
 
-unit: deps
-	cargo test --locked --release --manifest-path rust/Cargo.toml
+clippy: deps
+	cargo clippy $(IN_RUST) --all-targets -- -D warnings
+
+unit: rust-test player-test
+
+rust-test: deps
+	cargo test $(IN_RUST)
+
+player-test: deps
 	cd examples/player && $(AGENTICA) test test
 
-# Opens windows on a virtual display only.
-window: build
+window: build window-test
+
+# With the library that is in native/. On Linux the windows are on a virtual display. On macOS they are on the screen,
+# for some seconds, and test_window.py, which needs X11, does not run.
+ifeq ($(shell uname -s),Darwin)
+window-test: deps
+	AGENTICA="$(AGENTICA)" $(PYTHON) test/test_after.py -v
+else
+window-test: deps
+	AGENTICA="$(AGENTICA)" test/hidden.sh $(PYTHON) test/test_after.py -v
 	AGENTICA="$(AGENTICA)" test/hidden.sh $(PYTHON) test/test_window.py -v
+endif
+
+# The player on this desktop, for example: make player ARGS=Music
+player: build
+	$(AGENTICA) examples/player/player.agc $(ARGS)
 
 test: check unit window

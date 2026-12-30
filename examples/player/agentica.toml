@@ -1,5 +1,5 @@
 name = "player"
-agentica = "0.49.0"
+agentica = "0.50.0"
 
 [style]
 blank_line_after_end = true

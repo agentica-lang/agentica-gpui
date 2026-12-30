@@ -11,7 +11,8 @@ const STRONG: i64 = 2;
 const MIDDLE: i64 = 4;
 const END: i64 = 8;
 
-/// GPUI draws a tree by recursion: the stack in `thread.rs` holds one this deep.
+/// GPUI draws a tree by recursion. One this deep takes under 2 MiB of the stack on Linux, and `test_after.py` draws it
+/// with 4 MiB on macOS, where the main thread has 8.
 const DEEPEST: usize = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

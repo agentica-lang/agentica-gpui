@@ -40,6 +40,8 @@ pub struct Link {
     state: Mutex<State>,
     bell: UnixStream,
     ringer: UnixStream,
+    /// Says that the window is open, or why not.
+    pub opening: Arc<Dialog>,
 }
 
 #[derive(Default)]
@@ -63,7 +65,7 @@ impl Link {
         let (bell, ringer) = UnixStream::pair()?;
         bell.set_nonblocking(true)?;
         ringer.set_nonblocking(true)?;
-        Ok(Link { state: Mutex::default(), bell, ringer })
+        Ok(Link { state: Mutex::default(), bell, ringer, opening: Arc::new(Dialog::new()?) })
     }
 
     pub fn signal(&self) -> i64 {
@@ -106,6 +108,10 @@ impl Link {
             dialog.give(Err(CLOSED.to_string()));
         }
         wake(state);
+    }
+
+    pub fn quitting(&self) -> bool {
+        self.state().quit
     }
 
     pub fn ask(&self, question: Question) -> Result<Arc<Dialog>, String> {
