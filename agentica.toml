@@ -9,6 +9,6 @@ ui = { git = "https://github.com/agentica-lang/packages", tag = "ui-0.3.0", subd
 native-gen = { git = "https://github.com/agentica-lang/packages", tag = "native-gen-0.7.0", subdir = "native-gen", group = "test" }
 
 [native.gpui_window]
-linux = { file = "native/libgpui_window.so" }
-macos = { file = "native/libgpui_window.dylib" }
-windows = { file = "native/gpui_window.dll" }
+linux = { url = "https://github.com/agentica-lang/agentica-gpui/releases/download/native-0.1.0/gpui_window-linux-x86_64.tar.gz", sha256 = "cb9f006172eed551432f5077ee6b1ecd6a31ac3b533aff9a37ee14912667042b", member = "libgpui_window.so" }
+macos = { url = "https://github.com/agentica-lang/agentica-gpui/releases/download/native-0.1.0/gpui_window-macos-arm64.tar.gz", sha256 = "62186639afaad52c0dda162127e87aac4f16e0e70e267c89e4f894d58faffbc3", member = "libgpui_window.dylib" }
+windows = { url = "https://github.com/agentica-lang/agentica-gpui/releases/download/native-0.1.0/gpui_window-windows-x86_64.tar.gz", sha256 = "a19186f2f8c04b83713f08a051a9d90721bcc20c12c0c7b472128359802a338e", member = "gpui_window.dll" }
