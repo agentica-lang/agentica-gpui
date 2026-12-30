@@ -116,7 +116,8 @@ pub fn run_main() {
     }
 }
 
-/// A panic on macOS mostly ends the process and does not come here: the system calls GPUI through functions of C.
+/// A panic on macOS and Windows mostly ends the process and does not come here: the system calls GPUI through functions
+/// of C.
 fn drive(title: String, width: i64, height: i64, link: Arc<Link>) {
     let ran = catch_unwind(AssertUnwindSafe(|| run(title, width as f32, height as f32, link.clone())));
     let reason = match ran {

@@ -45,7 +45,8 @@ jobs:
           - system: windows-x86_64
             runner: windows-2025
             windows: >-
-              [{"runner": "windows-2025", "version": "0.51.0", "sha256": "388464de2fbc554fb33ffffaab1e873b79c1155dcd8b5651651fb0abcd11d54a"}]
+              [{"runner": "windows-2025", "version": "0.51.0", "sha256": "388464de2fbc554fb33ffffaab1e873b79c1155dcd8b5651651fb0abcd11d54a"},
+               {"runner": "windows-2025", "version": "0.50.0", "sha256": "42195fc57fa357941a4392e972c46fe90a4b69b17be024951ce0aa98e3bb2a2a"}]
     uses: ./.github/workflows/system.yml
     with:
       system: ${{ matrix.system }}

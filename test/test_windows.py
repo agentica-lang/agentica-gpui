@@ -22,7 +22,7 @@ class Program:
     """A program with one window, and what it printed so far."""
 
     def __init__(self, *args):
-        self.process = subprocess.Popen([AGENTICA, *map(str, args)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        self.process = subprocess.Popen([AGENTICA, *map(str, args)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE, encoding="utf-8")
         self.lines = []
         self.reader = threading.Thread(target=lambda: self.lines.extend(self.process.stdout), daemon=True)
@@ -55,6 +55,10 @@ class Program:
         PICTURES.mkdir(parents=True, exist_ok=True)
         screen.capture(PICTURES / f"{name}.png")
 
+    def line(self):
+        self.process.stdin.write("\n")
+        self.process.stdin.flush()
+
     def end(self):
         code = self.process.wait(30)
         self.reader.join()
@@ -64,6 +68,7 @@ class Program:
         self.process.kill()
         self.process.wait()
         self.reader.join()
+        self.process.stdin.close()
         self.process.stdout.close()
         self.process.stderr.close()
 
@@ -124,6 +129,25 @@ class WindowsTest(unittest.TestCase):
                 program.wait_for(f"answer {said}", answered)
         screen.close(program.process.pid)
         self.assertEqual(program.end(), (0, ""))
+
+    def test_a_dialog_that_opens_behind_another_program_goes_with_its_window(self):
+        program = self.start(ROOT / "test/fixtures/after.agc", "late")
+        other = self.start(ROOT / "examples/counter.agc")
+        other.wait_for("first tree", lambda: other.colors(0, 0, 320, 60) > 8)
+        screen.click(other.window, 70, 90)
+        other.wait_for("turn", lambda: screen.user32.GetForegroundWindow() == other.window)
+        program.line()
+        dialog = program.wait_for("dialog", lambda: screen.dialogs(program.process.pid))[0]
+        # GPUI closes the dialogs of a window with it, and this one has no window.
+        self.assertIsNone(screen.user32.GetWindow(dialog, screen.GW_OWNER))
+        program.picture("late")
+        program.line()
+        program.wait_for("end of the dialog", lambda: "after\n" in program.lines and
+                         not screen.windows(program.process.pid))
+        program.picture("late-after")
+        program.process.stdin.close()
+        self.assertEqual(program.end(), (3, ""))
+        self.assertEqual(program.lines, ["ok(3)\n", "the loop ended\n", "after\n"])
 
 
 if __name__ == "__main__":

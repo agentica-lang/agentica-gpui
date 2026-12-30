@@ -44,12 +44,14 @@ jobs:
           path: |
             ~/.cargo/registry
             rust/target
-          key: clippy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock') }}
+          key: clippy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock', '.cargo/config.toml') }}
       - run: make clippy
 
   build:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
+    outputs:
+      library: ${{ steps.library.outputs.artifact-id != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: agentica-lang/setup-agentica@2d68f4c3d20ca2c6567bf9dc2378543132f872a8 # v1.0.0
@@ -65,24 +67,28 @@ jobs:
           path: |
             ~/.cargo/registry
             rust/target
-          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock') }}
+          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock', '.cargo/config.toml') }}
       - run: make build
       - run: git diff --exit-code rust/Cargo.lock
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - id: library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: library-${{ inputs.system }}
           path: native/
           if-no-files-found: error
+      # The library must not need the Visual C++ redistributable.
       - if: runner.os == 'Windows'
-        continue-on-error: true
-        run: objdump -p native/gpui_window.dll | grep -E 'DLL Name|TaskDialog'
+        run: |
+          objdump -p native/gpui_window.dll > "$RUNNER_TEMP/imports.txt"
+          grep 'DLL Name' "$RUNNER_TEMP/imports.txt"
+          ! grep -iE 'DLL Name: (VCRUNTIME|MSVCP|api-ms-win-crt)' "$RUNNER_TEMP/imports.txt"
       # Some seconds here, and a second build of GPUI in a job of its own.
       - run: make rust-test
 
   window:
     needs: build
-    # The library is there before its unit tests run.
-    if: ${{ !cancelled() }}
+    # Also when the unit tests of the build fail, which run after the library is there.
+    if: ${{ !cancelled() && needs.build.outputs.library == 'true' }}
     name: window (${{ matrix.target.runner }}, ${{ matrix.target.version }})
     strategy:
       fail-fast: false

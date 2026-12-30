@@ -19,6 +19,9 @@ def list?(path: String) -> Bool = ends?(path, LISTS)
 
 def folder_of(path: String) -> String = path.split("/").take(path.split("/").size - 1).join("/")
 
+## The folder with a `/` at its end: with none, `C:` is the current folder of that drive and not its root.
+def root_of(path: String) -> String = "#{folder_of(path)}/"
+
 ## The full paths that a list in `folder` names, in order. It stops one after `MOST_TRACKS`. On `windows` a `\` is a `/`,
 ## and a path may start with a drive or a server.
 def parse(text: String, folder: String, windows: Bool = false) -> Listed
@@ -71,7 +74,9 @@ def path(written: String, folder: String, windows: Bool) -> Optional[String]
 
   if line.downcase.start_with?("file://")
     rest = without("localhost", line.slice(7, line.length - 7))
-    if windows and not rest.start_with?("/")
+    if windows and drive?(rest)
+      rest = "/#{rest}"
+    elsif windows and not rest.start_with?("/")
       rest = "//#{rest}"
     end
 
@@ -86,8 +91,9 @@ def path(written: String, folder: String, windows: Bool) -> Optional[String]
 
   if windows
     return some(line) if drive?(line) or line.start_with?("//")
-    # On the drive of the list.
-    return some("#{folder.slice(0, 2)}#{line}") if line.start_with?("/") and drive?("#{folder}/")
+    # From the current folder of a drive, which nobody knows here.
+    return none if line.length > 1 and line.slice(1, 1) == ":"
+    return some("#{top(folder)}#{line}") if line.start_with?("/")
   end
 
   return some(line) if line.start_with?("/")
@@ -97,6 +103,13 @@ def path(written: String, folder: String, windows: Bool) -> Optional[String]
 
   # A relative path that Windows wrote.
   some("#{folder}/#{line.replace("\\", "/")}")
+end
+
+# The drive of a folder of Windows, or its server and share.
+def top(folder: String) -> String
+  return folder.split("/").take(4).join("/") if folder.start_with?("//")
+
+  folder.split("/")[0]
 end
 
 def line(path: String, folder: String) -> String

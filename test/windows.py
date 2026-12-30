@@ -17,7 +17,7 @@ WM_SETTEXT, WM_COMMAND, WM_SYSCOMMAND, SC_CLOSE = 0x000C, 0x0111, 0x0112, 0xF060
 IDOK, IDCANCEL, FILE_NAME = 1, 2, 0x047C
 BUTTON_DOWN, BUTTON_UP, KEY_UP = 0x0002, 0x0004, 0x0002
 ALT, F4 = 0x12, 0x73
-PER_MONITOR = 2
+PER_MONITOR, GW_OWNER, DIALOG = 2, 4, "#32770"
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
@@ -35,6 +35,8 @@ for function, result, arguments in [
     (user32.PostMessageW, wintypes.BOOL, [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]),
     (user32.SendMessageTimeoutW, ctypes.c_ssize_t, [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPCWSTR,
                                                     wintypes.UINT, wintypes.UINT, ctypes.c_void_p]),
+    (user32.GetForegroundWindow, wintypes.HWND, []),
+    (user32.GetWindow, wintypes.HWND, [wintypes.HWND, wintypes.UINT]),
     (user32.GetDlgItem, wintypes.HWND, [wintypes.HWND, ctypes.c_int]),
     (user32.ClientToScreen, wintypes.BOOL, [wintypes.HWND, wintypes.LPPOINT]),
     (user32.SetCursorPos, wintypes.BOOL, [ctypes.c_int, ctypes.c_int]),
@@ -177,9 +179,13 @@ def per_monitor(window):
     return user32.GetAwarenessFromDpiAwarenessContext(user32.GetWindowDpiAwarenessContext(window)) == PER_MONITOR
 
 
+def dialogs(pid):
+    return [found["window"] for found in windows(pid) if found["class"] == DIALOG]
+
+
 def answer(pid, name):
     """Gives the file to the dialog that is open, if there is one, or cancels it with None."""
-    for dialog in (found["window"] for found in windows(pid) if found["class"] == "#32770"):
+    for dialog in dialogs(pid):
         field = user32.GetDlgItem(dialog, FILE_NAME)
         if field and name:
             user32.SendMessageTimeoutW(field, WM_SETTEXT, 0, f'"{name}"', 0, 5000, None)

@@ -21,7 +21,7 @@ def found(paths: List[String]) -> Found = gathered(paths, true)
 def opened(path: String) -> Found
   return found([path]) if not Playlist.music?(path)
 
-  around = gathered(["#{Playlist.folder_of(path)}/"], false)
+  around = gathered([Playlist.root_of(path)], false)
   case around.tracks.find_index { |track| track.path == path }
     some(index) if index < Playlist.MOST_TRACKS -> around.with(start: index)
     _ -> found([path])

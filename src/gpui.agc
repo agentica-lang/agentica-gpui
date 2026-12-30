@@ -82,7 +82,7 @@ extern module "gpui_window"
   ## Shows the shapes of these canvases, and the others stay as they are.
   def paint(window: Handle, pictures: List[Wire.Picture]) -> Void
   def said(window: Handle) -> Result[Said]
-  def ask(window: Handle, question: Question) -> Result[Dialog]
+  compute def ask(window: Handle, question: Question) -> Result[Dialog]
   ## The descriptor that can be read once `answered` has the answer.
   def answer_signal(dialog: Dialog) -> Int
   def answered(dialog: Dialog) -> Result[List[String]]

@@ -157,8 +157,9 @@ The library needs no Visual C++ redistributable. It draws with Direct3D 11.
 
 - The window draws in the real pixels of a scaled screen, and follows it from one screen to another. The dialogs of the system do not: Windows may stretch them, as `agentica.exe` does not say that it knows about scaled screens.
 - When the user logs off or shuts Windows down with a window open, GPUI ends the program with the status 0, and what comes after the window does not run.
+- A panic inside GPUI mostly ends the program, and does not come as an error.
 
-The CI builds and tests it on Windows Server 2025 (x86-64), with a screen that is not scaled and with Direct3D in software: the window that the user closes, the one whose task ends, one with a dialog open, a tree of 200 nested widgets, clicks, Alt+F4, a file chosen in the dialog and a dialog that is cancelled, and the player with a folder, on a machine with no sound. Nobody has tried it by hand, on Windows 10 or 11, on a scaled screen or with sound, and drops have no test on Windows.
+The CI builds and tests it on Windows Server 2025 (x86-64), with a screen that is not scaled and with Direct3D in software: the window that the user closes, the one whose task ends, one with a dialog open, a tree of 200 nested widgets, clicks, Alt+F4, a file chosen in the dialog, a dialog that is cancelled, one that opens while another program is in front, and the player with a folder, on a machine with no sound. Nobody has tried it by hand, on Windows 10 or 11, on a scaled screen or with sound, and drops and the dialogs for a folder and for saving have no test on Windows.
 
 ## Use it in an app
 
