@@ -9,55 +9,37 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  source:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: agentica-lang/setup-agentica@2d68f4c3d20ca2c6567bf9dc2378543132f872a8 # v1.0.0
         with:
-          version: 0.50.0
-          sha256: e9d454f61cc8c8080217d4cef08ab9d366e9c2e9c81627ac3bf9e64e75961213
-      - name: Install the system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libxtst6 mesa-vulkan-drivers xauth xvfb fonts-noto-color-emoji
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ~/.cargo/registry
-            rust/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: make deps build
-      - run: git diff --exit-code rust/Cargo.lock
-      - run: make check unit
-      - run: make window
-        env:
-          PICTURES: ${{ runner.temp }}/pictures
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
-        with:
-          name: pictures
-          path: ${{ runner.temp }}/pictures
+          version: 0.51.0
+          sha256: 84e508e8810d7a64c9bdffad86d8e5be84196c530a87fcb05ebc8ad2519e7e87
+      # The types are checked only when the library is there, and nothing here loads it.
+      - run: mkdir native && touch native/libgpui_window.so
+      - run: make source
 
-  # macOS on Intel (x86_64): builds the .dylib and runs what needs no window. The window tests are Linux/X11
-  # (make window skips them on macOS); a real window is checked with `make player` on a Mac desktop.
-  macos-intel:
-    runs-on: macos-15-intel
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: agentica-lang/setup-agentica@2d68f4c3d20ca2c6567bf9dc2378543132f872a8 # v1.0.0
-        with:
-          version: 0.50.0
-          sha256: 4fd03aad32e13ea57510d7719e0688a0f45c1ca9bd88b38349e0f302aff954da
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ~/.cargo/registry
-            rust/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: make deps build
-      - run: git diff --exit-code rust/Cargo.lock
-      - run: make check unit
+  system:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: linux-x86_64
+            runner: ubuntu-latest
+            sha256: 84e508e8810d7a64c9bdffad86d8e5be84196c530a87fcb05ebc8ad2519e7e87
+          - system: macos-x86_64
+            runner: macos-15-intel
+            sha256: cd242c5167c04349be50331d46f1c2bb8131a65863a25395a7dccc963eac61dd
+          - system: macos-arm64
+            runner: macos-latest
+            sha256: f7e935241ed1296ab21b02df8b6e410f3159219ee85821756b49704deb563ecf
+    uses: ./.github/workflows/system.yml
+    with:
+      system: ${{ matrix.system }}
+      runner: ${{ matrix.runner }}
+      agentica: 0.51.0
+      sha256: ${{ matrix.sha256 }}

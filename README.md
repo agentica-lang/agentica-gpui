@@ -1,6 +1,6 @@
 # agentica-gpui
 
-Native windows for [Agentica](https://github.com/agentica-lang/agentica) apps, on Linux and on macOS (Intel, x86_64). An app is written with [`ui`](https://www.agentica-lang.com/packages/ui/) (a model, an `update` and a `view`), and this package shows it in a window drawn with [GPUI](https://github.com/zed-industries/gpui).
+Native windows for [Agentica](https://github.com/agentica-lang/agentica) apps, on Linux and on macOS (see [macOS](#macos)). An app is written with [`ui`](https://www.agentica-lang.com/packages/ui/) (a model, an `update` and a `view`), and this package shows it in a window drawn with [GPUI](https://github.com/zed-industries/gpui).
 
 ![The music player of examples/player, dark](docs/player.png)
 
@@ -63,7 +63,7 @@ Files and folders dropped on the window come as `Gpui.Event.Dropped(paths)`, wit
 subscriptions: some(->(_model: Model) { [Ui.Sub.Events(->(event: Gpui.Event) { Msg.Platform(event) })] })
 ```
 
-The dialogs of the system wait for the user, so call them in a `Ui.Cmd.Run`. They need xdg-desktop-portal, and without it they give an error:
+The dialogs of the system wait for the user, so call them in a `Ui.Cmd.Run`. On Linux they need xdg-desktop-portal, and without it they give an error:
 
 | Function | Gives |
 |---|---|
@@ -99,7 +99,7 @@ cd examples/player
 agentica player.agc [PATH]
 ```
 
-or, from the root, `make player` (with `make player ARGS=[PATH]`). On macOS that opens the window on the desktop (built and run with Agentica 0.50.0 or later).
+or, from the root, `make player` (with `make player ARGS=[PATH]`), which builds the library too.
 
 `PATH` is a folder, a file, which plays with the rest of its own folder after it, or an `.m3u8` list. With no path it opens empty.
 
@@ -122,15 +122,25 @@ ffmpeg -framerate 24 -i /tmp/ribbons/%03d.png -c:v libwebp_anim -quality 82 -com
 
 ## Build
 
-Needs Agentica 0.50.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`; put rustup's `cargo` before a MacPorts or system one in `PATH` — the `Makefile` does it when `~/.cargo/bin/cargo` is there, and the other cargo need not be removed), a C compiler and, on Debian or Ubuntu:
+Needs Agentica 0.50.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`; its `cargo` comes before any other in `PATH`), a C compiler and, on Debian or Ubuntu:
 
 ```sh
 sudo apt install pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
 ```
 
-`make build` puts the native library, about 29 MB, in `native/` (`libgpui_window.so` on Linux, `libgpui_window.dylib` on macOS). The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL, on Linux; on macOS it needs a desktop session of the Mac (GPUI's loop runs on its main thread there, which Agentica gives it with a `main def`).
+`make build` puts the native library, about 29 MB, in `native/` (`libgpui_window.so` on Linux, `libgpui_window.dylib` on macOS). The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL, on Linux; on macOS it needs the desktop session of a user.
 
-`make test` runs all the tests. The ones with windows use a virtual display on Linux and need `python3`, `xvfb`, `xauth`, `libxtst6` and `mesa-vulkan-drivers`; on macOS they are skipped (`make window` says so), and `make check unit` is the test of the build, with `make player` as the check of a real window.
+`make test` runs all the tests. The ones with windows use a virtual display on Linux and need `python3`, `xvfb`, `xauth`, `libxtst6` and `mesa-vulkan-drivers`. On macOS they open and close windows on the screen for some seconds, and the ones that need X11 do not run.
+
+## macOS
+
+The window runs on the main thread of the process, which Agentica gives it. So:
+
+- A program opens one window. After it, and after an open that failed or was cancelled, `Gpui.open` gives an error.
+- While the window is open, every other `main def` of the program waits, and so does the free of what one made ([#11](https://github.com/agentica-lang/agentica-gpui/issues/11)).
+- When the system wants the app to quit, from the Dock or at a logout, the app gets `Ui.Event.Back` and its window closes. The program ends by itself, so that logout is cancelled.
+
+The CI builds the library on macOS 15 with Intel and on Apple silicon, and opens real windows there: one that the app ends, one closed with its red button, one that quits as from the Dock, one whose task ends, and a tree of 200 nested widgets. After each one the program goes on, with its own exit status. An earlier version ran the player on a Mac with Intel, with its dialogs and with sound. Nobody has tried this version by hand, and drops, the dialogs, the mouse and the theme have no test on macOS.
 
 ## Use it in an app
 
@@ -149,7 +159,7 @@ Then `import Gpui from "pkg/gpui/gpui"`.
 - A drop on X11 from a program that is slower to give the list of files than the user is to let go: with GPUI 0.3.0 the files come at the next click, and the drop after it is lost.
 - Drops on Wayland are not tested. One that ends before the list was read is lost.
 - Text fields and web pages: the window shows a line that says so.
-- Windows. macOS is supported on Intel (x86_64); a second window in one program is not (see above).
+- Windows.
 - The keyboard: only the mouse uses the widgets.
 - A scroll bar: a list scrolls with the wheel or the touchpad.
 - Many windows one after another in one program: GPUI 0.3.0 keeps some idle threads of each until the program ends.

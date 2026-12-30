@@ -2,10 +2,7 @@
 
 ## [Unreleased]
 
-- On macOS, a window opened from the terminal requests focus when it appears.
-- On macOS, GPUI uses Apple's text system to draw labels, track names and settings.
-
-- macOS on Intel (x86_64) is supported: the window's loop runs on the main thread with a `main def`, `make build` writes `libgpui_window.dylib`, and `make player` runs the player. Needs Agentica 0.50.0.
+- `Gpui.open` works on macOS too, on Intel and on Apple silicon: one window in a program, which goes on after it. It needs Agentica 0.50.0. `make player` runs the player.
 - `Gpui.open` opens a native window on Linux and gives a `Gpui.Window`, whose `screen` shows an app of `ui` with `Ui.run`.
 - Files dropped on the window come as an event, and `Gpui.choose_files`, `choose_folder` and `choose_save` open the dialogs of the system.
 - Pictures: `Ui.image` and `Ui.icon_button` of `ui`, from PNG, JPEG, WebP, GIF and SVG files; an SVG may have only plain shapes. The next picture of an animation does not draw the tree again.

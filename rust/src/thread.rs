@@ -1,5 +1,5 @@
 //! The one place that enters GPUI's loop. On Linux it runs on a thread of its own; on macOS it runs on the main
-//! thread, inside the `main def` that the program spawns for it (`run_loop` in `src/gpui.agc`), which macOS needs.
+//! thread, inside the `main def` that `Gpui.open` spawns for it (`run_loop` in `src/gpui.agc`), which macOS needs.
 
 #[cfg(not(target_os = "macos"))]
 use std::ffi::OsString;
@@ -7,7 +7,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use gpui::{App, AppContext, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+#[cfg(target_os = "macos")]
+use gpui::WindowingRequest;
+use gpui::{
+    App, AppContext, AsyncApp, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, px, size,
+};
 #[cfg(not(target_os = "macos"))]
 use gpui::{GraphicalEnvironment, WindowingModes};
 
@@ -24,8 +28,8 @@ pub struct Window {
     thread: Option<JoinHandle<()>>,
 }
 
-// AppKit can run once per process. Never pass the owner handle to the blocking main call:
-// the VM would hold it until the loop returned, preventing Drop from requesting shutdown.
+// GPUI starts AppKit once per process. The link is weak, and `run_loop` takes no handle: a window that nobody has any
+// more is not opened, and its `Drop` can end the loop.
 #[cfg(target_os = "macos")]
 struct Start {
     title: String,
@@ -55,31 +59,20 @@ impl Window {
         #[cfg(not(target_os = "macos"))]
         let thread = {
             let shared = link.clone();
-            Some(
-                std::thread::Builder::new()
-                    .name("gpui".to_string())
-                    .stack_size(STACK)
-                    .spawn(move || drive(title, width, height, shared))
-                    .map_err(|error| error.to_string())?,
-            )
+            let spawned = std::thread::Builder::new()
+                .name("gpui".to_string())
+                .stack_size(STACK)
+                .spawn(move || drive(title, width, height, shared));
+            Some(spawned.map_err(|error| error.to_string())?)
         };
         #[cfg(target_os = "macos")]
         let thread = {
             START
                 .set(Start { title, width, height, link: Arc::downgrade(&link) })
-                .map_err(|_| "macOS supports only one GPUI window per process".to_string())?;
+                .map_err(|_| "on macOS a program opens one window, and this one did, or tried to".to_string())?;
             None
         };
-        let window = Window { link, thread };
-        // On macOS the loop has not begun: `wait_opened` (called from `Gpui.open` after spawning it) waits for it.
-        #[cfg(not(target_os = "macos"))]
-        window.link.wait_opened()?;
-        Ok(window)
-    }
-
-    /// Waits until the loop has the window open, or gives the error it gave.
-    pub fn wait_opened(&self) -> Result<(), String> {
-        self.link.wait_opened()
+        Ok(Window { link, thread })
     }
 }
 
@@ -98,19 +91,27 @@ pub fn run_main() {
     if let Some(start) = START.get()
         && let Some(link) = start.link.upgrade()
     {
+        crate::mac::on_terminate(|| {
+            if let Some(link) = START.get().and_then(|start| start.link.upgrade()) {
+                link.close();
+                link.quit();
+            }
+        });
         drive(start.title.clone(), start.width, start.height, link);
     }
 }
 
+/// A panic on macOS mostly ends the process and does not come here: the system calls GPUI through functions of C.
 fn drive(title: String, width: i64, height: i64, link: Arc<Link>) {
     let ran = catch_unwind(AssertUnwindSafe(|| run(title, width as f32, height as f32, link.clone())));
-    // Also release the opener if GPUI returned without invoking its launch callback.
-    let reason = ran
-        .err()
-        .and_then(|p| p.downcast::<String>().ok())
-        .map(|s| *s)
-        .unwrap_or_else(|| "GPUI stopped before the window opened".to_string());
-    link.opened(Err(reason));
+    let reason = match ran {
+        Ok(()) => "GPUI stopped before the window opened".to_string(),
+        Err(panic) => match panic.downcast::<String>() {
+            Ok(text) => *text,
+            Err(panic) => panic.downcast_ref::<&str>().unwrap_or(&"GPUI failed").to_string(),
+        },
+    };
+    link.opening.give(Err(reason));
     link.close();
     link.quit();
 }
@@ -123,6 +124,10 @@ fn run(title: String, width: f32, height: f32, link: Arc<Link>) {
     #[cfg(not(target_os = "macos"))]
     let app = gpui_platform::linux(WindowingModes::WAYLAND | WindowingModes::X11);
     app.with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+        // The opener may have gone while the system started the app.
+        if link.quitting() {
+            return cx.spawn(async move |cx| end(cx)).detach();
+        }
         let closing = link.clone();
         // Ends the task below, which holds the app, and it ends the loop.
         cx.on_window_closed(move |_, _| {
@@ -141,56 +146,69 @@ fn run(title: String, width: f32, height: f32, link: Arc<Link>) {
             window.observe_window_appearance(|window, _| window.refresh()).detach();
             cx.new(|cx| Stage::new(shown, cx))
         });
-        let opening = link.clone();
         cx.spawn(async move |cx| {
-            let window = match window.await {
-                Ok(window) => window,
-                Err(error) => {
-                    opening.opened(Err(format!("{error:#}")));
-                    cx.update(|cx| cx.quit());
-                    return;
-                }
-            };
-            // A terminal launch can leave the terminal active even after AppKit shows the window.
-            #[cfg(target_os = "macos")]
-            if let Err(error) = window.update(cx, |_, window, cx| {
-                cx.activate(true);
-                window.activate_window();
-            }) {
-                opening.opened(Err(format!("{error:#}")));
-                cx.update(|cx| cx.quit());
-                return;
+            match window.await {
+                Ok(window) => serve(window, &link, cx).await,
+                Err(error) => link.opening.give(Err(format!("{error:#}"))),
             }
-            opening.opened(Ok(()));
-            loop {
-                match link.order().await {
-                    Order::Show(picture) => {
-                        if window.update(cx, |stage, _, cx| stage.show(picture, cx)).is_err() {
-                            break;
-                        }
-                    }
-                    Order::Paint(shapes) => {
-                        if window.update(cx, |stage, _, cx| stage.paint(shapes, cx)).is_err() {
-                            break;
-                        }
-                    }
-                    Order::Ask(question, dialog) => cx.update(|cx| files::ask(&question, dialog, cx)),
-                    Order::Quit => break,
-                }
-            }
-            cx.update(|cx| cx.quit());
+            end(cx);
         })
         .detach();
     });
 }
 
+/// Gives the window its orders, until it is closed or the program lets go of it.
+async fn serve(window: WindowHandle<Stage>, link: &Link, cx: &mut AsyncApp) {
+    // An app that a terminal starts stays behind it. A window that closed meanwhile ends the loop below.
+    #[cfg(target_os = "macos")]
+    let _ = window.update(cx, |_, window, cx| {
+        cx.activate(true);
+        window.activate_window();
+    });
+    link.opening.give(Ok(Vec::new()));
+    loop {
+        let shown = match link.order().await {
+            Order::Show(picture) => window.update(cx, |stage, _, cx| stage.show(picture, cx)),
+            Order::Paint(shapes) => window.update(cx, |stage, _, cx| stage.paint(shapes, cx)),
+            Order::Ask(question, dialog) => {
+                cx.update(|cx| files::ask(&question, dialog, cx));
+                Ok(())
+            }
+            Order::Quit => return,
+        };
+        if shown.is_err() {
+            return;
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn end(cx: &mut AsyncApp) {
+    cx.update(|cx| cx.quit());
+}
+
+/// `App::quit` ends the process on macOS. This does what it does before that, and then `run` returns.
+#[cfg(target_os = "macos")]
+fn end(cx: &mut AsyncApp) {
+    cx.update(|cx| {
+        cx.shutdown();
+        // The program may go on for long: no icon in the Dock that does not answer.
+        cx.request_windowing(WindowingRequest::Headless).detach();
+    });
+    // A window closes in a task that `shutdown` put in the main queue, and this one comes after it.
+    cx.spawn(async |_| crate::mac::stop()).detach();
+}
+
 #[cfg(all(test, target_os = "macos"))]
 #[test]
-fn one_window_and_owner_shutdown_without_appkit() {
+fn a_program_opens_one_window_and_a_dropped_one_never_opens() {
     let owner = Window::open("first".into(), 100, 100).unwrap();
-    let link = START.get().unwrap().link.upgrade().unwrap();
     assert!(Window::open("second".into(), 100, 100).is_err());
+    let link = START.get().unwrap().link.upgrade().unwrap();
     drop(owner);
-    assert!(link.ask(crate::gpui_window_native::Question::Files).is_err());
+    assert!(link.quitting());
+    drop(link);
+    // With a window to open, this would panic: the test is not on the main thread.
+    run_main();
     assert!(Window::open("later".into(), 100, 100).is_err());
 }

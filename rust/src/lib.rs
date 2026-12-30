@@ -6,11 +6,15 @@ mod canvas;
 mod files;
 mod image;
 mod link;
+#[cfg(target_os = "macos")]
+mod mac;
 mod svg;
 mod theme;
 mod thread;
 mod tree;
 mod view;
+#[cfg(target_os = "linux")]
+mod x11;
 
 use std::sync::Arc;
 
@@ -40,8 +44,8 @@ impl GpuiWindowNative for GpuiWindow {
         Ok(())
     }
 
-    fn wait_opened(_env: Env<'_>, window: ResourceArc<Window>) -> Result<Result<(), String>, Raise> {
-        Ok(window.wait_opened())
+    fn opening(_env: Env<'_>, window: ResourceArc<Window>) -> Result<ResourceArc<Arc<Dialog>>, Raise> {
+        Ok(ResourceArc::new(window.link.opening.clone()))
     }
 
     fn signal(_env: Env<'_>, window: ResourceArc<Window>) -> Result<i64, Raise> {

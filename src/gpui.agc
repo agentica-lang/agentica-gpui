@@ -20,36 +20,38 @@ end
 ##
 ## When the user closes it the app gets `Event.Back`, which ends an app that has no `back`. An app that goes on gets an
 ## error a second later, as its screen is gone.
+##
+## On macOS a program opens one window: after that, and after an open that failed or was cancelled, this gives an error.
 def open(title: String, width: Int = 480, height: Int = 640) -> Result[Window]
   window = try open_window(title, width, height)
-  _ = Task.spawn(&run_loop)
-  try wait_opened(window)
-  signal = signal(window)
-  screen: Ui.Screen[Event] = Ui.Screen(
-    draw: ->(lines: List[Wire.Line], same: Bool, heard: Int) { draw(window, lines, same, heard) },
-    next_event: ->(ms: Int) { next_event(window, signal, ms) },
-    paint: some(->(pictures: List[Wire.Picture]) { painted(window, pictures) }),
-  )
+  if System.os() == "macos"
+    _ = Task.spawn(&run_loop)
+  end
 
-  ok(Window(screen: screen, handle: window))
+  case answer(opening(window))
+    ok(_) -> opened(window)
+    error(e) ->
+      Native.close(window)
+      error(e)
+  end
 end
 
 ## The dialog of the system to choose files. It waits for the user, so an app calls it in a `Ui.Cmd.Run`. Empty when the
 ## user cancels it.
-def choose_files(window: Window) -> Result[List[String]] = answer(window, Question.Files)
+def choose_files(window: Window) -> Result[List[String]] = ask_user(window, Question.Files)
 
 ## The dialog to choose one folder. None when the user cancels it.
-def choose_folder(window: Window) -> Result[Optional[String]] = one(answer(window, Question.Folder))
+def choose_folder(window: Window) -> Result[Optional[String]] = one(ask_user(window, Question.Folder))
 
 ## The dialog to choose where to save a file, which starts in `folder` with the name `name`. It writes nothing. None when
 ## the user cancels it.
 def choose_save(window: Window, folder: String, name: String) -> Result[Optional[String]]
-  one(answer(window, Question.Save(folder, name)))
+  one(ask_user(window, Question.Save(folder, name)))
 end
 
 private
 
-DIALOG_MS = 60_000
+ANSWER_MS = 60_000
 
 enum Said
   Nothing
@@ -68,11 +70,11 @@ extern module "gpui_window"
   resource Handle
   resource Dialog
   compute def open_window(title: String, width: Int, height: Int) -> Result[Handle]
-  ## Runs the loop of the window on the first thread of the process, which macOS needs for it. On Linux the loop
-  ## already runs since `open_window` opened it, and this returns at once.
+  ## Runs the loop of the window on the first thread of the process, which macOS needs. Elsewhere it has a thread of
+  ## its own.
   main def run_loop() -> Void
-  ## Waits until the loop has the window open, or gives the error it gave.
-  compute def wait_opened(window: Handle) -> Result[Void]
+  ## Its answer comes once the window is open: no path, or why there is no window.
+  def opening(window: Handle) -> Dialog
   ## The descriptor that can be read while `said` has something to give.
   def signal(window: Handle) -> Int
   ## Shows the tree, or the last one again when `lines` is none, and gives its version.
@@ -84,6 +86,17 @@ extern module "gpui_window"
   ## The descriptor that can be read once `answered` has the answer.
   def answer_signal(dialog: Dialog) -> Int
   def answered(dialog: Dialog) -> Result[List[String]]
+end
+
+def opened(window: Handle) -> Result[Window]
+  signal = signal(window)
+  screen: Ui.Screen[Event] = Ui.Screen(
+    draw: ->(lines: List[Wire.Line], same: Bool, heard: Int) { draw(window, lines, same, heard) },
+    next_event: ->(ms: Int) { next_event(window, signal, ms) },
+    paint: some(->(pictures: List[Wire.Picture]) { painted(window, pictures) }),
+  )
+
+  ok(Window(screen: screen, handle: window))
 end
 
 def draw(window: Handle, lines: List[Wire.Line], same: Bool, heard: Int) -> Result[Int]
@@ -108,11 +121,12 @@ def next_event(window: Handle, signal: Int, ms: Int) -> Result[Optional[Ui.Event
   end
 end
 
-def answer(window: Window, question: Question) -> Result[List[String]]
-  dialog = try ask(window.handle, question)
+def ask_user(window: Window, question: Question) -> Result[List[String]] = answer(try ask(window.handle, question))
+
+def answer(dialog: Dialog) -> Result[List[String]]
   signal = answer_signal(dialog)
   while true
-    case Native.wait_readable(signal, DIALOG_MS)
+    case Native.wait_readable(signal, ANSWER_MS)
       ok(_) -> break
       error(e) if e.is_a?("native.timeout") -> next
       error(e) -> return error(e)

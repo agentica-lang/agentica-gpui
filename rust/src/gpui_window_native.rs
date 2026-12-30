@@ -176,11 +176,11 @@ pub trait GpuiWindowNative {
     type Handle: Send + Sync + 'static;
     type Dialog: Send + Sync + 'static;
     fn open_window(env: Env<'_>, title: String, width: i64, height: i64) -> Result<Result<ResourceArc<Self::Handle>, String>, Raise>;
-    /// Runs the loop of the window on the first thread of the process, which macOS needs for it. On Linux the loop
-    /// already runs since `open_window` opened it, and this returns at once.
+    /// Runs the loop of the window on the first thread of the process, which macOS needs. Elsewhere it has a thread of
+    /// its own.
     fn run_loop(env: Env<'_>) -> Result<(), Raise>;
-    /// Waits until the loop has the window open, or gives the error it gave.
-    fn wait_opened(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<Result<(), String>, Raise>;
+    /// Its answer comes once the window is open: no path, or why there is no window.
+    fn opening(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<ResourceArc<Self::Dialog>, Raise>;
     /// The descriptor that can be read while `said` has something to give.
     fn signal(env: Env<'_>, window: ResourceArc<Self::Handle>) -> Result<i64, Raise>;
     /// Shows the tree, or the last one again when `lines` is none, and gives its version.
@@ -222,7 +222,7 @@ unsafe extern "C" fn native_run_loop<I: GpuiWindowNative>(
     }
 }
 
-unsafe extern "C" fn native_wait_opened<I: GpuiWindowNative>(
+unsafe extern "C" fn native_opening<I: GpuiWindowNative>(
     env: *mut sys::an_env,
     argc: core::ffi::c_int,
     argv: *const sys::an_term,
@@ -230,8 +230,8 @@ unsafe extern "C" fn native_wait_opened<I: GpuiWindowNative>(
     // SAFETY: the VM calls it through the table of `module`, with its own env and arguments, in the
     // row's mode.
     unsafe {
-        ::agentica_native::call(env, argc, argv, Mode::Dirty, types(), |env, args| {
-            Ok(I::wait_opened(env, args.decode(0)?)?.encode(env))
+        ::agentica_native::call(env, argc, argv, Mode::Short, types(), |env, args| {
+            Ok(I::opening(env, args.decode(0)?)?.encode(env))
         })
     }
 }
@@ -340,7 +340,7 @@ pub fn module<I: GpuiWindowNative>() -> Module {
     Module::new("gpui_window")
         .function("open_window", "(String, Int, Int) -> Result[Handle]", native_open_window::<I>, Mode::Dirty)
         .function("run_loop", "() -> Void", native_run_loop::<I>, Mode::Main)
-        .function("wait_opened", "(Handle) -> Result[Void]", native_wait_opened::<I>, Mode::Dirty)
+        .function("opening", "(Handle) -> Dialog", native_opening::<I>, Mode::Short)
         .function("signal", "(Handle) -> Int", native_signal::<I>, Mode::Short)
         .function("show", "(Handle, Optional[List[Line]], Int) -> Result[Int]", native_show::<I>, Mode::Short)
         .function("paint", "(Handle, List[Picture]) -> Void", native_paint::<I>, Mode::Short)
