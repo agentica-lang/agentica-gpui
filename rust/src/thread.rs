@@ -1,7 +1,8 @@
-//! The one place that enters GPUI's loop. On Linux it runs on a thread of its own; on macOS it runs on the main
-//! thread, inside the `main def` that `Gpui.open` spawns for it (`run_loop` in `src/gpui.agc`), which macOS needs.
+//! The one place that enters GPUI's loop. On Linux and Windows it runs on a thread of its own; on macOS it runs
+//! on the main thread, inside the `main def` that `Gpui.open` spawns for it (`run_loop` in `src/gpui.agc`), which macOS
+//! needs.
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use std::ffi::OsString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -12,9 +13,10 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 use gpui::WindowingRequest;
 use gpui::{
-    App, AppContext, AsyncApp, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, px, size,
+    App, AppContext, AsyncApp, Bounds, QuitMode, Task, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, px,
+    size,
 };
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use gpui::{GraphicalEnvironment, WindowingModes};
 
 use crate::files;
@@ -51,7 +53,7 @@ impl Window {
         if !(1..=LARGEST).contains(&width) || !(1..=LARGEST).contains(&height) {
             return Err(format!("a window cannot be {width} by {height}"));
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
         {
             let display = GraphicalEnvironment::detect();
             let is_set = |name: &Option<OsString>| name.as_ref().is_some_and(|name| !name.is_empty());
@@ -114,7 +116,8 @@ pub fn run_main() {
     }
 }
 
-/// A panic on macOS mostly ends the process and does not come here: the system calls GPUI through functions of C.
+/// A panic on macOS and Windows mostly ends the process and does not come here: the system calls GPUI through functions
+/// of C.
 fn drive(title: String, width: i64, height: i64, link: Arc<Link>) {
     let ran = catch_unwind(AssertUnwindSafe(|| run(title, width as f32, height as f32, link.clone())));
     let reason = match ran {
@@ -130,11 +133,13 @@ fn drive(title: String, width: i64, height: i64, link: Arc<Link>) {
 }
 
 fn run(title: String, width: f32, height: f32, link: Arc<Link>) {
+    #[cfg(windows)]
+    crate::win::draw_in_real_pixels();
     // At its start GPUI takes XDG_ACTIVATION_TOKEN and WAYLAND_SOCKET out of the environment, when they are set, beside
     // the threads of the VM: open the window before the work that reads the environment.
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     let app = gpui_platform::application();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     let app = gpui_platform::linux(WindowingModes::WAYLAND | WindowingModes::X11);
     app.with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         // The opener may have gone while the system started the app.
@@ -179,12 +184,15 @@ async fn serve(window: WindowHandle<Stage>, link: &Link, cx: &mut AsyncApp) {
         window.activate_window();
     });
     link.opening.give(Ok(Vec::new()));
+    // On Windows a dialog that is open goes when its task does, before the loop ends.
+    let mut dialogs = Vec::new();
     loop {
         let shown = match link.order().await {
             Order::Show(picture) => window.update(cx, |stage, _, cx| stage.show(picture, cx)),
             Order::Paint(shapes) => window.update(cx, |stage, _, cx| stage.paint(shapes, cx)),
             Order::Ask(question, dialog) => {
-                cx.update(|cx| files::ask(&question, dialog, cx));
+                dialogs.retain(|asked: &Task<()>| !asked.is_ready());
+                dialogs.push(cx.update(|cx| files::ask(&question, dialog, cx)));
                 Ok(())
             }
             Order::Quit => return,

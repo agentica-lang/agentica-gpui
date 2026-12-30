@@ -3,12 +3,11 @@
 use std::collections::{HashMap, VecDeque};
 use std::future::poll_fn;
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Poll, Waker};
 use std::time::{Duration, Instant};
 
+use crate::bell::{End, descriptor, pair};
 use crate::files::{Dialog, check};
 use crate::gpui_window_native::{Picture as Painted, Question, Said, Shape};
 use crate::tree::Node;
@@ -38,8 +37,8 @@ pub enum Order {
 /// `bell` holds one byte while `events` is not empty, so that a task can wait on it.
 pub struct Link {
     state: Mutex<State>,
-    bell: UnixStream,
-    ringer: UnixStream,
+    bell: End,
+    ringer: End,
     /// Says that the window is open, or why not.
     pub opening: Arc<Dialog>,
 }
@@ -62,14 +61,14 @@ struct State {
 
 impl Link {
     pub fn new() -> io::Result<Self> {
-        let (bell, ringer) = UnixStream::pair()?;
+        let (bell, ringer) = pair()?;
         bell.set_nonblocking(true)?;
         ringer.set_nonblocking(true)?;
         Ok(Link { state: Mutex::default(), bell, ringer, opening: Arc::new(Dialog::new()?) })
     }
 
     pub fn signal(&self) -> i64 {
-        self.bell.as_raw_fd().into()
+        descriptor(&self.bell)
     }
 
     /// Gives the version of the tree. A closed window takes it and shows nothing.
@@ -183,11 +182,12 @@ impl Link {
 
     pub fn said(&self) -> Result<Said, String> {
         let mut state = self.state();
-        if let Some(event) = state.events.pop_front() {
-            if state.events.is_empty() {
-                // The byte is there: `tell` put it when the first event came.
-                let _ = (&self.bell).read(&mut [0]);
-            }
+        let event = state.events.pop_front();
+        if state.events.is_empty() {
+            // On Windows the byte that `tell` put may come later than its event: the next call takes it.
+            let _ = (&self.bell).read(&mut [0; 8]);
+        }
+        if let Some(event) = event {
             return Ok(event);
         }
         match state.closed {
@@ -223,6 +223,7 @@ mod tests {
     use std::io::ErrorKind;
     use std::pin::pin;
     use std::task::Context;
+    use std::thread::sleep;
 
     use super::*;
     use crate::gpui_window_native::Line;
@@ -232,15 +233,26 @@ mod tests {
         tree(vec![Line { kind: 3, flags: 0, fills: true, value: 0, children: 0, texts: vec![] }]).ok()
     }
 
-    fn rings(link: &Link) -> bool {
-        // Takes the byte and puts it back.
+    fn silent(link: &Link) -> bool {
         match (&link.bell).read_exact(&mut [0]) {
-            Ok(()) => (&link.ringer).write_all(&[1]).is_ok(),
+            Ok(()) => false,
             Err(error) => {
                 assert_eq!(error.kind(), ErrorKind::WouldBlock);
-                false
+                true
             }
         }
+    }
+
+    /// Takes the byte, which may come late, and puts it back.
+    fn rings(link: &Link) -> bool {
+        let limit = Instant::now() + Duration::from_secs(1);
+        while silent(link) {
+            if Instant::now() > limit {
+                return false;
+            }
+            sleep(Duration::from_millis(1));
+        }
+        (&link.ringer).write_all(&[1]).is_ok()
     }
 
     #[test]
@@ -292,15 +304,17 @@ mod tests {
     #[test]
     fn rings_while_events_wait_and_numbers_only_the_values() {
         let link = Link::new().unwrap();
-        assert!(!rings(&link));
+        assert!(silent(&link));
         assert_eq!(link.change(1, 7, 500), 1);
         link.press(1, 2);
         assert_eq!(link.change(2, 7, 510), 2);
         let said: Vec<_> = (0..3).map(|_| (rings(&link), link.said().unwrap())).collect();
         let expected = [Said::Used(1, 7, 1, 500), Said::Used(1, 2, 0, 0), Said::Used(2, 7, 2, 510)];
         assert_eq!(said, expected.map(|event| (true, event)));
-        assert!(!rings(&link));
+        // The last byte that `rings` put back may come after its event was taken.
+        sleep(Duration::from_millis(50));
         assert_eq!(link.said(), Ok(Said::Nothing));
+        assert!(silent(&link));
     }
 
     #[test]

@@ -40,6 +40,34 @@ def test_reads_the_lists_of_other_programs() -> Result[Void]
   Test.eq(listed.left_out, 6)
 end
 
+def test_reads_the_lists_of_windows() -> Result[Void]
+  text = [
+    "album\\one.mp3",
+    ".\\Canción\\two.mp3",
+    "D:\\Music\\three.mp3",
+    "\\\\server\\share\\four.mp3",
+    "\\Music\\five.mp3",
+    "file:///D:/th%C3%A9%20%23.wav",
+    "file://server/share/six.mp3",
+    "file://D:/seven.mp3",
+    "file://D:\\eight.mp3",
+    "D:nine.mp3",
+    "https://example.com/ten.mp3",
+  ].join("\r\n")
+
+  listed = Playlist.parse(text, "C:/lists", windows: true)
+  paths = [
+    "C:/lists/album/one.mp3", "C:/lists/Canción/two.mp3", "D:/Music/three.mp3", "//server/share/four.mp3",
+    "C:/Music/five.mp3", "D:/thé #.wav", "//server/share/six.mp3", "D:/seven.mp3", "D:/eight.mp3",
+  ]
+
+  try Test.eq(listed.paths, paths)
+  try Test.eq(listed.left_out, 2)
+  shared = Playlist.parse("\\Music\\a.mp3", "//server/share/lists", windows: true)
+  try Test.eq(shared.paths, ["//server/share/Music/a.mp3"])
+  Test.eq(Playlist.parse(Playlist.text(paths, "C:/lists"), "C:/lists", windows: true).paths, paths)
+end
+
 def test_saves_a_list_and_opens_it_with_a_file_that_is_gone() -> Result[Void]
   folder = try Path.resolve("_build/lists")
   try Path.remove(folder)

@@ -21,7 +21,7 @@ def found(paths: List[String]) -> Found = gathered(paths, true)
 def opened(path: String) -> Found
   return found([path]) if not Playlist.music?(path)
 
-  around = gathered([Playlist.folder_of(path)], false)
+  around = gathered([Playlist.root_of(path)], false)
   case around.tracks.find_index { |track| track.path == path }
     some(index) if index < Playlist.MOST_TRACKS -> around.with(start: index)
     _ -> found([path])
@@ -53,6 +53,8 @@ def save(chosen: String, paths: List[String]) -> Result[String]
 end
 
 private
+
+def windows?() -> Bool = System.os() == "windows"
 
 def name(path: String) -> String = path.split("/").last
 
@@ -120,11 +122,21 @@ def walked(folder: String, names: List[String], deep: Bool, before: Walk) -> Wal
   walk
 end
 
+# With no `/` at its end, nor two of them together but before a server of Windows.
+def plain(path: String) -> String
+  parts = path.split("/").select { |part| part != "" }
+  return parts.join("/") if Playlist.drive?(path)
+
+  whole = parts.map { |part| "/#{part}" }.join("")
+  return "/#{whole}" if windows?() and path.start_with?("//")
+
+  whole
+end
+
 def read(path: String, deep: Bool) -> Result[Found]
   info = try File.stat(path)
   if info.kind == "directory"
-    folder = path.split("/").select { |part| part != "" }.map { |part| "/#{part}" }.join("")
-    walk = walked(folder, try Dir.list(path), deep, Walk())
+    walk = walked(plain(path), try Dir.list(path), deep, Walk())
     return ok(Found(tracks: Model.tracks(walk.paths), left_out: walk.left_out, closed: walk.closed, cut: full?(walk)))
   end
 
@@ -132,7 +144,7 @@ def read(path: String, deep: Bool) -> Result[Found]
   return ok(Found(tracks: Model.tracks([path]))) if Playlist.music?(path)
 
   # As much as `File.replace` writes.
-  listed = Playlist.parse(try (try File.binread(path)).decode("utf-8"), Playlist.folder_of(path))
+  listed = Playlist.parse(try (try File.binread(path)).decode("utf-8"), Playlist.folder_of(path), windows?())
   tracks: List[Track] = []
   left_out = listed.left_out
   for track in Model.tracks(listed.paths)

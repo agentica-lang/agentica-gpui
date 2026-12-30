@@ -4,6 +4,7 @@
 ## - `quit`: the app ends by itself after a line, or the end, of its input. Its window stays until the program ends.
 ## - `task`: the same, in a task that ends, which closes the window.
 ## - `dialog`: the same as `task`, and a dialog of the system is open then.
+## - `late`: the same as `task`, but the dialog comes after a first line, and the end after a second one.
 ## - `asked`: the same as `task`, and a dialog was asked for just before.
 ## - `wait`: the app ends when its window is closed.
 ## - `cancel`: the task is cancelled while it opens the window.
@@ -21,6 +22,7 @@ def main() -> Void
     "quit" -> show(mode, 400)
     "task" -> Task.await(Task.spawn(-> { show(mode, 400) }))
     "asked" -> Task.await(Task.spawn(-> { show(mode, 400) }))
+    "late" -> Task.await(Task.spawn(-> { show(mode, 400) }))
     "dialog" -> Task.await(Task.spawn(-> { show(mode, 400) }))
     "wait" -> show(mode, 400)
     "cancel" -> cancel()
@@ -81,7 +83,9 @@ def update(window: Gpui.Window, mode: String, count: Int) -> Ui.Step[Int, Int]
   case count
     1 if mode == "dialog" -> Ui.Step(model: 1, cmds: [Ui.Cmd.Run(-> { choose(window) }), Ui.Cmd.Run(&line)])
     1 -> Ui.Step(model: 1, cmds: [Ui.Cmd.Run(&line)])
+    2 if mode == "late" -> Ui.Step(model: 2, cmds: [Ui.Cmd.Run(-> { choose(window) }), Ui.Cmd.Run(&line)])
     2 -> Ui.Step(model: 2, cmds: [Ui.Cmd.Quit])
+    3 -> Ui.Step(model: 3, cmds: [Ui.Cmd.Quit])
     _ -> Ui.Step(model: count)
   end
 end

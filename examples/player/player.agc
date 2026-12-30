@@ -155,7 +155,7 @@ end
 
 def asked_to_save(window: Gpui.Window, tracks: List[Track]) -> Msg
   paths = tracks.map { |track| track.path }
-  case Gpui.choose_save(window, Playlist.folder_of(paths[0]), "music.m3u8")
+  case Gpui.choose_save(window, Playlist.root_of(paths[0]), "music.m3u8")
     ok(some(path)) -> Msg.Saved(Disk.save(path, paths))
     ok(none) -> Msg.Cancelled
     error(e) -> Msg.Saved(error(e))

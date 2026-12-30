@@ -11,7 +11,7 @@ end
 
 ## What `Ui.Event.Own` and `Ui.Sub.Events` carry.
 enum Event
-  ## The full paths of the files and folders that the user dropped on the window.
+  ## The full paths of the files and folders that the user dropped on the window, with `/` on Windows too.
   Dropped(List[String])
 end
 
@@ -82,7 +82,7 @@ extern module "gpui_window"
   ## Shows the shapes of these canvases, and the others stay as they are.
   def paint(window: Handle, pictures: List[Wire.Picture]) -> Void
   def said(window: Handle) -> Result[Said]
-  def ask(window: Handle, question: Question) -> Result[Dialog]
+  compute def ask(window: Handle, question: Question) -> Result[Dialog]
   ## The descriptor that can be read once `answered` has the answer.
   def answer_signal(dialog: Dialog) -> Int
   def answered(dialog: Dialog) -> Result[List[String]]

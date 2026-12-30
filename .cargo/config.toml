@@ -1,0 +1,3 @@
+# No Visual C++ redistributable: Agentica does not need it either.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

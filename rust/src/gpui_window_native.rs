@@ -300,7 +300,7 @@ unsafe extern "C" fn native_ask<I: GpuiWindowNative>(
     // SAFETY: the VM calls it through the table of `module`, with its own env and arguments, in the
     // row's mode.
     unsafe {
-        ::agentica_native::call(env, argc, argv, Mode::Short, types(), |env, args| {
+        ::agentica_native::call(env, argc, argv, Mode::Dirty, types(), |env, args| {
             Ok(I::ask(env, args.decode(0)?, args.decode(1)?)?.encode(env))
         })
     }
@@ -345,7 +345,7 @@ pub fn module<I: GpuiWindowNative>() -> Module {
         .function("show", "(Handle, Optional[List[Line]], Int) -> Result[Int]", native_show::<I>, Mode::Short)
         .function("paint", "(Handle, List[Picture]) -> Void", native_paint::<I>, Mode::Short)
         .function("said", "(Handle) -> Result[Said]", native_said::<I>, Mode::Short)
-        .function("ask", "(Handle, Question) -> Result[Dialog]", native_ask::<I>, Mode::Short)
+        .function("ask", "(Handle, Question) -> Result[Dialog]", native_ask::<I>, Mode::Dirty)
         .function("answer_signal", "(Dialog) -> Int", native_answer_signal::<I>, Mode::Short)
         .function("answered", "(Dialog) -> Result[List[String]]", native_answered::<I>, Mode::Short)
         .struct_type("Line", "kind: Int, flags: Int, fills: Bool, value: Int, children: Int, texts: List[String]")

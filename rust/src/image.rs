@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::{Cursor, Read};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -202,7 +203,11 @@ fn start(file: SharedString, cx: &mut Context<View>) -> Entry {
 
 fn read(path: &Path) -> Option<Vec<u8>> {
     // A pipe with no writer would hold the open for ever, and a device could give bytes for ever.
-    let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NONBLOCK);
+    let file = options.open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -387,10 +392,14 @@ mod tests {
         Some((loaded.size.width.into(), loaded.size.height.into()))
     }
 
-    /// A pipe that nobody writes to.
+    /// A pipe that nobody writes to, and on Windows, which has none in a folder, an empty file.
     fn pipe(name: &str) -> String {
         let path = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
-        assert!(Command::new("mkfifo").arg(&path).status().unwrap().success());
+        if cfg!(unix) {
+            assert!(Command::new("mkfifo").arg(&path).status().unwrap().success());
+        } else {
+            std::fs::write(&path, "").unwrap();
+        }
         path.to_str().unwrap().to_string()
     }
 
@@ -434,6 +443,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pipe_is_no_picture() {
         let path = pipe("read");

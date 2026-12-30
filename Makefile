@@ -1,5 +1,9 @@
 AGENTICA ?= agentica
+ifeq ($(OS),Windows_NT)
+PYTHON ?= python
+else
 PYTHON ?= python3
+endif
 IN_RUST = --locked --release --manifest-path rust/Cargo.toml
 
 NATIVE_GEN = deps/native-gen/cli.agc
@@ -36,9 +40,13 @@ player-test: deps
 
 window: build window-test
 
-# With the library that is in native/. On Linux the windows are on a virtual display. On macOS they are on the screen,
-# for some seconds, and test_window.py, which needs X11, does not run.
-ifeq ($(shell uname -s),Darwin)
+# With the library that is in native/. On Linux the windows are on a virtual display. On macOS and Windows they are
+# on the screen, for some seconds, and test_window.py, which needs X11, does not run.
+ifeq ($(OS),Windows_NT)
+window-test: deps
+	AGENTICA="$(AGENTICA)" $(PYTHON) test/test_after.py -v
+	AGENTICA="$(AGENTICA)" $(PYTHON) test/test_windows.py -v
+else ifeq ($(shell uname -s),Darwin)
 window-test: deps
 	AGENTICA="$(AGENTICA)" $(PYTHON) test/test_after.py -v
 else

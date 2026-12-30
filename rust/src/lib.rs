@@ -2,6 +2,7 @@
 
 #[rustfmt::skip]
 mod gpui_window_native;
+mod bell;
 mod canvas;
 mod files;
 mod image;
@@ -13,6 +14,8 @@ mod theme;
 mod thread;
 mod tree;
 mod view;
+#[cfg(windows)]
+mod win;
 #[cfg(target_os = "linux")]
 mod x11;
 

@@ -11,3 +11,4 @@ native-gen = { git = "https://github.com/agentica-lang/packages", tag = "native-
 [native.gpui_window]
 linux = { file = "native/libgpui_window.so" }
 macos = { file = "native/libgpui_window.dylib" }
+windows = { file = "native/gpui_window.dll" }
