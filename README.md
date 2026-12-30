@@ -128,7 +128,7 @@ Needs Agentica 0.50.0 or later, Rust (rustup takes the version of `rust-toolchai
 sudo apt install pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
 ```
 
-`make build` puts the native library, about 29 MB, in `native/` (`libgpui_window.so` on Linux, `libgpui_window.dylib` on macOS, `gpui_window.dll` on Windows). The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL, on Linux; on macOS and Windows it needs the desktop session of a user.
+`make build` puts the native library, about 29 MB, in `native/` (`libgpui_window.so` on Linux, `libgpui_window.dylib` on macOS, `gpui_window.dll` on Windows). The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan, or OpenGL with `libEGL.so.1`, on Linux; on macOS and Windows it needs the desktop session of a user.
 
 For a window that stays empty, `GPUI_LOG=FILE agentica app.agc` writes to the file which graphics device GPUI took, and its errors.
 
@@ -176,13 +176,15 @@ Then `import Gpui from "pkg/gpui/gpui"`. `agentica install` downloads the native
 
 | System | Library | Tested by the CI on |
 |---|---|---|
-| Linux, x86-64 | in the release; needs glibc 2.35 or later | Ubuntu 22.04 and 26.04, with no graphics card |
+| Linux, x86-64 | in the release; needs glibc 2.35 or later | Ubuntu 26.04, and Ubuntu 22.04 on a display with no transparent windows; both with no graphics card |
 | macOS, Apple silicon | in the release | macOS 26 |
 | Windows, x86-64 | in the release | Windows Server 2025 |
 | macOS, Intel | [from the source](#from-the-source) | macOS 15 |
 | Linux, arm64 | the one of the release does not open there | |
 
-On Linux the desktop has the other libraries that it needs. On a small system: `sudo apt install libfontconfig1 libwayland-client0 libxkbcommon-x11-0`, a font with latin letters, and a driver for Vulkan or OpenGL. On X11 with no graphics card, the software driver of Mesa before 24.0, as in Ubuntu 22.04 and Debian 12, may leave the window empty.
+On Linux the desktop has the other libraries that it needs. On a small system: `sudo apt install libfontconfig1 libwayland-client0 libxkbcommon-x11-0`, a font with latin letters, and a driver: `mesa-vulkan-drivers`, or OpenGL with `libegl1`.
+
+On X11 with no graphics card, the window stays empty on a normal display of Ubuntu 22.04: the software driver of Mesa before 24.0 cannot draw in it. Debian 12 has such a Mesa too. A graphics card on these systems is not tested.
 
 The libraries are not signed by a known developer. macOS and Windows ask about files that a browser downloaded, and `agentica install` does not mark its files as such, so no question is expected. Smart App Control of Windows 11, where it is on, may refuse the library. After a download with a browser, macOS refuses it until `xattr -d com.apple.quarantine FILE`.
 

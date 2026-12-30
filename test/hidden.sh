@@ -2,6 +2,7 @@
 # Runs a command on a virtual X display that is drawn in software: never on the desktop, the GPU or the speakers.
 # XVFB_ARGS has more arguments for the display. With `-extension Composite` its windows have no alpha: the software
 # driver of Mesa before 24.0 draws nothing over X11 in one that has, as it sends its pictures with a depth of 24.
+# Seen in the CI: 23.2.1 leaves the window empty, and draws with that argument; 25.2.8 and 26.2.4 draw without it.
 set -eu
 drivers=
 for file in ${LAVAPIPE:-/usr/share/vulkan/icd.d/lvp_icd*.json}; do
