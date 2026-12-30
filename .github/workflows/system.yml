@@ -134,3 +134,58 @@ jobs:
         with:
           name: pictures-${{ inputs.system }}-${{ matrix.target.runner }}-${{ matrix.target.version }}
           path: ${{ runner.temp }}/pictures
+
+  # Temporary: what makes the windows of Ubuntu 22.04 stay empty.
+  probe:
+    needs: build
+    if: ${{ !cancelled() && inputs.system == 'linux-x86_64' && needs.build.outputs.library == 'true' }}
+    name: probe (${{ matrix.what }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04]
+        what: [as it is, 0.51.0, no alpha, only OpenGL, a font]
+        include:
+          - runner: ubuntu-24.04
+            what: Mesa of 24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: agentica-lang/setup-agentica@2d68f4c3d20ca2c6567bf9dc2378543132f872a8 # v1.0.0
+        with:
+          version: ${{ matrix.what == '0.51.0' && '0.51.0' || '0.50.0' }}
+          sha256: ${{ matrix.what == '0.51.0' && '84e508e8810d7a64c9bdffad86d8e5be84196c530a87fcb05ebc8ad2519e7e87' || 'e9d454f61cc8c8080217d4cef08ab9d366e9c2e9c81627ac3bf9e64e75961213' }}
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 \
+            libxtst6 mesa-vulkan-drivers libegl-mesa0 libgl1-mesa-dri xauth xvfb fonts-noto-color-emoji x11-utils vulkan-tools
+          echo "PICTURES=$RUNNER_TEMP/pictures" >> "$GITHUB_ENV"
+      - if: matrix.what == 'a font'
+        run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - if: matrix.what == 'no alpha'
+        run: echo "XVFB_ARGS=-extension Composite" >> "$GITHUB_ENV"
+      # A driver that is not there leaves only OpenGL.
+      - if: matrix.what == 'only OpenGL'
+        run: |
+          echo '{"file_format_version": "1.0.0", "ICD": {"library_path": "/none.so", "api_version": "1.3.0"}}' > "$RUNNER_TEMP/none.json"
+          echo "LAVAPIPE=$RUNNER_TEMP/none.json" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: archive-${{ inputs.system }}
+          path: dist
+      - run: mkdir native && tar -xzf dist/*.tar.gz -C native
+      - run: |
+          dpkg-query -W mesa-vulkan-drivers xvfb libgl1-mesa-dri
+          fc-match || true
+          fc-list | wc -l
+          test/hidden.sh sh -c 'xdpyinfo; vulkaninfo --summary' || true
+      - run: make install-test
+        if: ${{ !cancelled() }}
+      - run: make window-test
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: pictures-probe-${{ matrix.what }}
+          path: ${{ runner.temp }}/pictures
