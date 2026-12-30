@@ -4,6 +4,7 @@
 mod gpui_window_native;
 mod bell;
 mod canvas;
+mod diary;
 mod files;
 mod image;
 mod link;

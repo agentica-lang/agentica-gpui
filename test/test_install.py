@@ -12,7 +12,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+
+from test_after import LEAST, PICTURES, red, screen
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -27,6 +30,15 @@ RUST = ["cargo", "rustc", "rustup"]
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
+
+
+def capture(picture):
+    if screen:
+        return screen.capture(picture)
+    from display import Display, save
+    pixels = Display().pixels(1000, 900)
+    save(pixels, 1000, picture)
+    return zip(pixels[2::3], pixels[1::3], pixels[0::3])
 
 
 def path_without_rust():
@@ -98,7 +110,24 @@ class InstallTest(unittest.TestCase):
         self.use_cache("other-cache")
         self.run_in(clone, AGENTICA, "install")
         self.assertFalse((clone / "deps/gpui/native").exists())
-        self.assertEqual(self.run_in(clone, AGENTICA, "app.agc"), "ok(1)\n")
+        self.assertEqual(self.use(clone), "ok(2)\n")
+
+    def use(self, app):
+        """Runs the app until its red page is on the screen, and gives what it printed."""
+        PICTURES.mkdir(parents=True, exist_ok=True)
+        log = PICTURES / "installed.log"
+        with subprocess.Popen([AGENTICA, "app.agc"], cwd=app, env={**self.env, "GPUI_LOG": str(log)}, text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            end = time.monotonic() + 30
+            while (seen := sum(map(red, capture(PICTURES / "installed.png")))) < LEAST:
+                if process.poll() is not None or time.monotonic() > end:
+                    process.kill()
+                    said = log.read_text("utf-8") if log.exists() else "nothing"
+                    self.fail(f"the window is empty, with {seen} red pixels\n{process.communicate()}\nGPUI said {said}")
+                time.sleep(0.3)
+            told, errors = process.communicate("\n", timeout=30)
+        self.assertEqual((process.returncode, errors), (0, ""))
+        return told
 
 
 if __name__ == "__main__":

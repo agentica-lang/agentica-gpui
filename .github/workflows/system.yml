@@ -114,11 +114,18 @@ jobs:
           name: archive-${{ inputs.system }}
           path: dist
       - run: mkdir native && tar -xzf dist/*.tar.gz -C native
+      - run: echo "PICTURES=$RUNNER_TEMP/pictures" >> "$GITHUB_ENV"
+      # Its Mesa is 23.2: see test/hidden.sh.
+      - if: matrix.target.runner == 'ubuntu-22.04'
+        run: echo "XVFB_ARGS=-extension Composite" >> "$GITHUB_ENV"
+      - if: runner.os == 'Linux'
+        run: |
+          dpkg-query -W mesa-vulkan-drivers xvfb
+          fc-match || true
       - run: make install-test
       - run: make window-test
         if: ${{ !cancelled() }}
         env:
-          PICTURES: ${{ runner.temp }}/pictures
           RUST_BACKTRACE: 1
       - run: make player-test
         if: ${{ !cancelled() }}

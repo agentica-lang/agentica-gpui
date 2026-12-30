@@ -25,8 +25,6 @@ jobs:
           pattern: archive-*
           path: dist
           merge-multiple: true
-      # A Mac with Intel builds from the source.
-      - run: rm dist/gpui_window-macos-x86_64.tar.gz
       - run: |
           python3 tools/release.py manifest "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" dist
           (cd dist && sha256sum *.tar.gz | tee SHA256SUMS)
