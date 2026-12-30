@@ -37,8 +37,7 @@ jobs:
           - system: macos-x86_64
             runner: macos-15-intel
             windows: >-
-              [{"runner": "macos-15-intel", "version": "0.51.0", "sha256": "cd242c5167c04349be50331d46f1c2bb8131a65863a25395a7dccc963eac61dd"},
-               {"runner": "macos-26-intel", "version": "0.51.0", "sha256": "cd242c5167c04349be50331d46f1c2bb8131a65863a25395a7dccc963eac61dd"}]
+              [{"runner": "macos-15-intel", "version": "0.51.0", "sha256": "cd242c5167c04349be50331d46f1c2bb8131a65863a25395a7dccc963eac61dd"}]
           - system: macos-arm64
             runner: macos-26
             windows: >-
