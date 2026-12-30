@@ -113,20 +113,28 @@ class InstallTest(unittest.TestCase):
         self.assertFalse((clone / "deps/gpui/native").exists())
         self.assertEqual(self.use(clone), "ok(2)\n")
 
+    def red_pixels(self):
+        return sum(map(red, capture(PICTURES / "installed.png")))
+
     def use(self, app):
         """Runs the app until its red page is on the screen, and gives what it printed."""
         PICTURES.mkdir(parents=True, exist_ok=True)
         log = PICTURES / "installed.log"
+        seen = self.red_pixels()
+        self.assertLess(seen, LEAST, "the screen is red before the app starts")
         with subprocess.Popen([AGENTICA, "app.agc"], cwd=app, env={**self.env, "GPUI_LOG": str(log)}, text=True,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-            end = time.monotonic() + 60
-            while (seen := sum(map(red, capture(PICTURES / "installed.png")))) < LEAST:
-                if process.poll() is not None or time.monotonic() > end:
-                    process.kill()
-                    said = log.read_text("utf-8") if log.exists() else "nothing"
-                    self.fail(f"the window is empty, with {seen} red pixels\n{process.communicate()}\nGPUI said {said}")
-                time.sleep(0.3)
-            told, errors = process.communicate("\n", timeout=30)
+            try:
+                end = time.monotonic() + 60
+                while (seen := self.red_pixels()) < LEAST:
+                    self.assertIsNone(process.poll(), "the app ended before its window was drawn")
+                    self.assertLess(time.monotonic(), end, "the window is empty")
+                    time.sleep(0.3)
+                told, errors = process.communicate("\n", timeout=30)
+            except Exception as why:
+                process.kill()
+                said = log.read_text("utf-8") if log.exists() else "nothing"
+                self.fail(f"{why}\n{seen} red pixels\n{process.communicate()}\nGPUI said {said}")
         self.assertEqual((process.returncode, errors), (0, ""))
         return told
 

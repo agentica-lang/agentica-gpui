@@ -70,11 +70,16 @@ def linked_crates():
     return sorted((crate for crate in found["packages"] if crate["id"] in linked), key=lambda crate: crate["id"])
 
 
+def is_license(path):
+    """Whether the file of a crate has a license by its name, or by a folder such as LICENSES."""
+    named = LICENSE.match(path.name) or any(part.upper().startswith("LICENSE") for part in path.parts[:-1])
+    return named and path.suffix not in CODE and path.parts[0] != "target" and "tests" not in path.parts
+
+
 def license_texts(crate):
     folder = pathlib.Path(crate["manifest_path"]).parent
     texts = [file.read_text("utf-8", "replace") for file in sorted(folder.rglob("*"))
-             if file.is_file() and LICENSE.match(file.name) and file.suffix not in CODE
-             and "tests" not in file.relative_to(folder).parts]
+             if is_license(file.relative_to(folder)) and file.is_file()]
     if texts:
         return texts
     if "Apache-2.0" in (crate["license"] or ""):
@@ -107,7 +112,8 @@ def pack(folder):
     standard = pathlib.Path(output("rustc", "--print", "sysroot").strip()) / "share/doc/rust/COPYRIGHT-library.html"
     path = folder / archive_name(target())
     with gzip.GzipFile(path, "wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as tar:
-        for file, name in [(library, library.name), (ROOT / "LICENSE", "LICENSE"), (listed, listed.name),
+        for file, name in [(library, library.name), (ROOT / "LICENSE", "LICENSE"),
+                           (ROOT / "THIRD_PARTY.md", "THIRD_PARTY.md"), (listed, listed.name),
                            (standard, "NOTICES-rust-library.html")]:
             entry = tarfile.TarInfo(name)
             entry.size = file.stat().st_size

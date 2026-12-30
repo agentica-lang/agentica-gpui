@@ -45,7 +45,11 @@ class Program:
         self.size = size
         self.display.place(self.window, *size)
         # The window comes before its first tree: an empty page has one color, and text has many.
-        wait_for(lambda: self.process.poll() is not None or self.colors() > 8, "first tree")
+        try:
+            wait_for(lambda: self.process.poll() is not None or self.colors() > 8, "first tree")
+        except AssertionError:
+            WindowTest.draws = WindowTest.draws or False
+            raise
         assert self.process.poll() is None, "the program ended with nothing drawn"
 
     def colors(self):
@@ -92,7 +96,7 @@ class Program:
 
 
 class WindowTest(unittest.TestCase):
-    # None until the first window: a display where it stays empty has nothing for the other tests.
+    # False when the first window stays empty: such a display has nothing for the other tests.
     draws = None
 
     def start(self, title, *args, size, env=None):
@@ -101,7 +105,6 @@ class WindowTest(unittest.TestCase):
         program = Program(*args, env=env)
         self.addCleanup(program.stop)
         self.addCleanup(program.keep, self.id())
-        WindowTest.draws = WindowTest.draws or False
         program.show(title, size)
         WindowTest.draws = True
         return program

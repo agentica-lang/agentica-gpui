@@ -130,7 +130,7 @@ sudo apt install pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev li
 
 `make build` puts the native library, about 29 MB, in `native/` (`libgpui_window.so` on Linux, `libgpui_window.dylib` on macOS, `gpui_window.dll` on Windows). The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan, or OpenGL with `libEGL.so.1`, on Linux; on macOS and Windows it needs the desktop session of a user.
 
-For a window that stays empty, `GPUI_LOG=FILE agentica app.agc` writes to the file which graphics device GPUI took, and its errors.
+For a window that stays empty, `GPUI_LOG=FILE agentica app.agc` writes to the file the errors of GPUI and, on Linux and Windows, which graphics device it took.
 
 `make test` runs all the tests. The ones with windows use a virtual display on Linux and need `python3`, `xvfb`, `xauth`, `libxtst6` and `mesa-vulkan-drivers`. On macOS and Windows they open and close windows on the screen for some seconds, on Windows they also move the mouse and press keys, and the ones that need X11 do not run.
 

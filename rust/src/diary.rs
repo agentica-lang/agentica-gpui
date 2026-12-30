@@ -1,14 +1,13 @@
-//! `GPUI_LOG=FILE` writes what GPUI says to the file: the graphics device that it took, and what went wrong while it drew.
+//! `GPUI_LOG=FILE` writes what GPUI says to the file: its errors and, on Linux and Windows, the graphics device that it took.
 
 use std::fs::File;
 use std::io::Write;
-use std::sync::OnceLock;
+use std::path::Path;
+use std::sync::Once;
 
 use log::{LevelFilter, Log, Metadata, Record};
 
-static FILE: OnceLock<File> = OnceLock::new();
-
-struct Lines;
+struct Lines(File);
 
 impl Log for Lines {
     fn enabled(&self, _: &Metadata<'_>) -> bool {
@@ -16,21 +15,25 @@ impl Log for Lines {
     }
 
     fn log(&self, record: &Record<'_>) {
-        if let Some(mut file) = FILE.get() {
-            let _ = file.write_all(format!("{} {}: {}\n", record.level(), record.target(), record.args()).as_bytes());
-        }
+        let line = format!("{} {}: {}\n", record.level(), record.target(), record.args());
+        let _ = (&self.0).write_all(line.as_bytes());
     }
 
     fn flush(&self) {}
 }
 
+/// Once in a program, so that a second window does not empty the file.
 pub fn start() {
-    let Some(path) = std::env::var_os("GPUI_LOG") else { return };
-    if FILE.get().is_none()
-        && let Ok(file) = File::create(path)
-        && FILE.set(file).is_ok()
-        && log::set_logger(&Lines).is_ok()
-    {
-        log::set_max_level(LevelFilter::Info);
-    }
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| {
+        let Some(path) = std::env::var_os("GPUI_LOG") else { return };
+        match File::create(&path) {
+            Ok(file) => {
+                if log::set_logger(Box::leak(Box::new(Lines(file)))).is_ok() {
+                    log::set_max_level(LevelFilter::Info);
+                }
+            }
+            Err(error) => eprintln!("GPUI_LOG: cannot write {}: {error}", Path::new(&path).display()),
+        }
+    });
 }
