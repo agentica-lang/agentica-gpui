@@ -23,9 +23,10 @@ LEAST = 20_000
 
 class AfterTest(unittest.TestCase):
     def test_the_program_goes_on_and_gives_its_status(self):
-        # "the loop ended" is a second `main def` that came back: the main thread runs one at a time.
-        for case, said in [("size", "no window: a window cannot be 0 by 300\nthe loop ended\n"), ("quit", "ok(20)\n"),
-                           ("task", "ok(20)\nthe loop ended\n"), ("cancel", "the loop ended\n")]:
+        # "the loop ended" is a second `main def` that came back. On macOS, for `task`, it means that the loop of the
+        # window has ended, as the main thread runs one at a time. The others and Linux may have no loop then.
+        for case, said in [("size", "no window: a window cannot be 0 by 300\nthe loop ended\n"), ("quit", "ok(2)\n"),
+                           ("task", "ok(2)\nthe loop ended\n"), ("cancel", "the loop ended\n")]:
             with self.subTest(case):
                 ran = subprocess.run([*AFTER, case], capture_output=True, text=True, timeout=60,
                                      stdin=subprocess.DEVNULL)
@@ -86,6 +87,10 @@ class MacTest(unittest.TestCase):
         own = f"{listed}.filter(window => window.kCGWindowOwnerPID == {process.pid})"
         return json.loads(self.script("-l", "JavaScript", "-e", f"ObjC.import('CoreGraphics'); JSON.stringify({own})"))
 
+    def end_app(self, process):
+        process.stdin.write("\n")
+        process.stdin.flush()
+
     def quit(self, process):
         """What the Dock does."""
         app = f"$.NSRunningApplication.runningApplicationWithProcessIdentifier({process.pid})"
@@ -118,15 +123,23 @@ class MacTest(unittest.TestCase):
                 self.goes_on(process, name, "ok(0)\n")
 
     def test_the_window_goes_with_the_task_that_opened_it(self):
-        process = self.start(*AFTER, "task", "160")
+        process = self.start(*AFTER, "task")
         self.shows(process, "task", red)
-        self.goes_on(process, "task", "ok(160)\n")
+        self.end_app(process)
+        self.goes_on(process, "task", "ok(2)\n")
 
     def test_an_open_dialog_goes_with_the_window(self):
-        process = self.start(*AFTER, "dialog", "200")
+        process = self.start(*AFTER, "dialog")
         self.wait_for(process, "dialog", lambda: len(self.windows(process)) > 1)
         self.pixels("dialog", red)
-        self.goes_on(process, "dialog", "ok(200)\n")
+        self.end_app(process)
+        self.goes_on(process, "dialog", "ok(2)\n")
+
+    def test_a_dialog_that_comes_as_the_window_goes_does_not_stay(self):
+        process = self.start(*AFTER, "asked")
+        self.shows(process, "asked", red)
+        self.end_app(process)
+        self.goes_on(process, "asked", "ok(2)\n")
 
     def test_a_tree_at_the_depth_limit_draws_in_half_of_the_stack(self):
         limited = 'ulimit -s 4096 && exec "$@"'

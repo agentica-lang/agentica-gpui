@@ -203,19 +203,22 @@ fn end(cx: &mut AsyncApp) {
 /// `App::quit` ends the process on macOS. This does what it does before that, and then `run` returns.
 #[cfg(target_os = "macos")]
 fn end(cx: &mut AsyncApp) {
-    cx.update(|cx| {
-        cx.shutdown();
-        // The program may go on for long: no icon in the Dock that does not answer.
-        cx.request_windowing(WindowingRequest::Headless).detach();
-    });
-    // A window closes in a task that `shutdown` put in the main queue, and this one comes after it. macOS 26 takes the
-    // window off the screen in later turns of the loop.
+    cx.update(|cx| cx.shutdown());
+    // A window closes in a task that `shutdown` put in the main queue, and this one comes after it. On macOS 26 the
+    // system still listed the window 30 s after a loop that ended right then.
     cx.spawn(async |cx| {
-        crate::mac::close_dialogs();
         let limit = Instant::now() + LEAVE;
-        while crate::mac::on_screen() && Instant::now() < limit {
-            cx.background_executor().timer(Duration::from_millis(10)).await;
+        loop {
+            crate::mac::close_dialogs();
+            // Always one turn: a window that is minimized or in another space is not on the screen.
+            cx.background_executor().timer(Duration::from_millis(50)).await;
+            if !crate::mac::on_screen() || Instant::now() > limit {
+                break;
+            }
         }
+        // The program may go on for long: no icon in the Dock that does not answer. Only now, as GPUI wants no window
+        // open for it and knows nothing of one that is still to close.
+        cx.update(|cx| cx.request_windowing(WindowingRequest::Headless).detach());
         crate::mac::stop();
     })
     .detach();

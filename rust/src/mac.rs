@@ -43,13 +43,17 @@ pub fn close_dialogs() {
     let Some(main) = MainThreadMarker::new() else { return };
     let app = NSApplication::sharedApplication(main);
     for panel in app.windows().iter().filter_map(|window| window.downcast::<NSSavePanel>().ok()) {
+        if !panel.isVisible() {
+            continue;
+        }
         // SAFETY: `cancel:` takes any sender, nil too.
         unsafe { panel.cancel(None) };
         panel.orderOut(None);
     }
 }
 
-/// Whether the system still shows a window of this process. AppKit may say that a window is closed before that.
+/// Whether the system still shows a window of this process, also one that another package made. AppKit may say that a
+/// window is closed before that.
 pub fn on_screen() -> bool {
     let Some(windows) = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, kCGNullWindowID) else {
         return false;
