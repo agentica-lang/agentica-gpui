@@ -1,0 +1,21 @@
+# macOS on Intel, which builds from the source. No library of it is published, so a release does not wait for its machines.
+name: macOS Intel
+
+on:
+  push:
+    branches: [main]
+    tags: ['native-*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  system:
+    name: macos-x86_64
+    uses: ./.github/workflows/system.yml
+    with:
+      system: macos-x86_64
+      runner: macos-15-intel
+      windows: >-
+        [{"runner": "macos-15-intel", "version": "0.51.0", "sha256": "cd242c5167c04349be50331d46f1c2bb8131a65863a25395a7dccc963eac61dd"}]

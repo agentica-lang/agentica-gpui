@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `agentica install` downloads the native library for Linux (x86-64, glibc 2.35 or later), macOS with Apple silicon and Windows (x86-64), so an app needs no Rust. On macOS with Intel the package builds from the source.
+- `GPUI_LOG=FILE` writes to a file the errors of GPUI and, on Linux and Windows, which graphics device it took.
 - `Gpui.open` works on Windows (x86-64) too, tested on Windows Server 2025. The paths of drops and dialogs have `/` there. The player reads lists with Windows drives, servers and `\` on Windows.
 - `Gpui.open` works on macOS too, tested on macOS 15 with Intel and on macOS 26 with Apple silicon: one window in a program, which goes on after it. It needs Agentica 0.50.0. `make player` runs the player.
 - `Gpui.open` opens a native window on Linux and gives a `Gpui.Window`, whose `screen` shows an app of `ui` with `Ui.run`.

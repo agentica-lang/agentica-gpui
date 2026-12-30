@@ -18,10 +18,13 @@ rust/src/canvas.rs       paints the shapes of the canvases over the tree, in the
 rust/src/svg.rs          which SVG files are safe to draw
 rust/src/files.rs        files dropped on the window, and the dialogs of the system
 rust/src/x11.rs          Linux only: the list of a drop, which GPUI cuts
+rust/src/diary.rs        GPUI_LOG: what GPUI says, in a file
 rust/src/theme.rs        the colors, light and dark
 rust/src/gpui_window_native.rs   made by native-gen from src/gpui.agc
 examples/counter.agc     the example of the README
 examples/player/         the music player: model.agc, turns.agc (which track is next), picture.agc (the pictures that follow the sound) and playlist.agc are pure, disk.agc reads and writes files, playback.agc has the sound (package `audio`), art/ its pictures
+tools/release.py         the archive of a library, with the notices of its crates, and the lines that name the archives of a release
+test/test_install.py     an app in an empty folder that adds the package and opens a window, with no Rust
 test/test_after.py       what a program does after its window, on each system; on macOS (test/mac.py) and Windows (test/windows.py) also the screen, the
                          close button and a dialog, and on macOS the Dock
 test/test_windows.py     Windows only: clicks, keys, the file dialog and the player
@@ -33,6 +36,26 @@ test/test_window.py      real windows on a virtual display; test/display.py is i
 - `make build` builds the native library into `native/` (needs Rust; `rust-toolchain.toml` has the version).
 - `make check` (format, generated files, types, clippy), `make unit`, `make window`, and `make test` for all.
 - After a change of an `extern module` block, `make build`.
+- `make pack` puts the library of `native/` in an archive in `dist/`, and `make install-test` installs it in an app.
+
+## Release
+
+The archives come first, because `agentica.toml` names them by their SHA-256 and two builds do not give the same bytes.
+`main` always names the files of `native/`; only the commit of a release names the archives, and it is not merged.
+`make build` stops on that commit: the tag `native-X.Y.Z` has the same sources.
+A tag needs the approval of the owner.
+
+1. In a PR, give the version to `CHANGELOG.md`, `rust/Cargo.toml` with its lock, and the command of the README. After its merge,
+   `gh workflow run release.yml --ref main` builds and tests all and publishes nothing.
+2. Tag that commit `native-X.Y.Z` and push the tag: `release.yml` does it again and publishes the archives that its tests
+   used. When no machine takes the job of macOS arm64, that job fails or is
+   cancelled and nothing is published: `gh run rerun ID --failed`. `intel.yml` also runs, and nothing waits for it.
+3. `git switch -c release/X.Y.Z native-X.Y.Z`, `make name-release VERSION=X.Y.Z`, commit `agentica.toml` and the two
+   `agentica.lock`, which gain only the archives, and push the branch: `installed.yml` installs the package with the
+   published archives on each system.
+4. When it is green, tag that commit `X.Y.Z`, push the tag and remove the branch.
+
+A published archive never changes: for a new one, use a new version.
 
 ## Rules
 

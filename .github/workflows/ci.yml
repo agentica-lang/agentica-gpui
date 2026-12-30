@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -29,15 +30,12 @@ jobs:
       matrix:
         include:
           - system: linux-x86_64
-            runner: ubuntu-latest
+            # The oldest one, for a library that needs no newer glibc than 2.35.
+            runner: ubuntu-22.04
             # The lowest version of agentica.toml too.
             windows: >-
               [{"runner": "ubuntu-latest", "version": "0.51.0", "sha256": "84e508e8810d7a64c9bdffad86d8e5be84196c530a87fcb05ebc8ad2519e7e87"},
-               {"runner": "ubuntu-latest", "version": "0.50.0", "sha256": "e9d454f61cc8c8080217d4cef08ab9d366e9c2e9c81627ac3bf9e64e75961213"}]
-          - system: macos-x86_64
-            runner: macos-15-intel
-            windows: >-
-              [{"runner": "macos-15-intel", "version": "0.51.0", "sha256": "cd242c5167c04349be50331d46f1c2bb8131a65863a25395a7dccc963eac61dd"}]
+               {"runner": "ubuntu-22.04", "version": "0.50.0", "sha256": "e9d454f61cc8c8080217d4cef08ab9d366e9c2e9c81627ac3bf9e64e75961213"}]
           - system: macos-arm64
             runner: macos-26
             windows: >-

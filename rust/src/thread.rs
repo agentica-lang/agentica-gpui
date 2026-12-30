@@ -133,6 +133,7 @@ fn drive(title: String, width: i64, height: i64, link: Arc<Link>) {
 }
 
 fn run(title: String, width: f32, height: f32, link: Arc<Link>) {
+    crate::diary::start();
     #[cfg(windows)]
     crate::win::draw_in_real_pixels();
     // At its start GPUI takes XDG_ACTIVATION_TOKEN and WAYLAND_SOCKET out of the environment, when they are set, beside

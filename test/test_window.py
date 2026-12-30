@@ -27,8 +27,10 @@ class Program:
 
     def __init__(self, *args, env=None):
         agentica = os.environ.get("AGENTICA", "agentica")
-        self.process = subprocess.Popen([agentica, *map(str, args)], stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, text=True, env=env)
+        PICTURES.mkdir(parents=True, exist_ok=True)
+        self.log = PICTURES / "gpui.log"
+        self.process = subprocess.Popen([agentica, *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        text=True, env={**(env or os.environ), "GPUI_LOG": str(self.log)})
         self.ended = False
         self.lines = []
         self.reader = threading.Thread(target=lambda: self.lines.extend(iter(self.process.stdout.readline, "")),
@@ -43,7 +45,21 @@ class Program:
         self.size = size
         self.display.place(self.window, *size)
         # The window comes before its first tree: an empty page has one color, and text has many.
-        wait_for(lambda: len(set(zip(*[iter(self.display.pixels(*size))] * 3))) > 8, "first tree")
+        try:
+            wait_for(lambda: self.process.poll() is not None or self.colors() > 8, "first tree")
+        except AssertionError:
+            WindowTest.draws = WindowTest.draws or False
+            raise
+        assert self.process.poll() is None, "the program ended with nothing drawn"
+
+    def colors(self):
+        return len(set(zip(*[iter(self.display.pixels(*self.size))] * 3)))
+
+    def keep(self, name):
+        """Saves the screen as the test left it, and what GPUI said."""
+        save(Display().pixels(1000, 900), 1000, PICTURES / f"{name}.png")
+        if self.log.exists():
+            self.log.replace(PICTURES / f"{name}.log")
 
     def picture(self, name):
         save(self.display.still(*self.size), self.size[0], PICTURES / f"{name}.png")
@@ -80,10 +96,17 @@ class Program:
 
 
 class WindowTest(unittest.TestCase):
+    # False when the first window stays empty: such a display has nothing for the other tests.
+    draws = None
+
     def start(self, title, *args, size, env=None):
+        if WindowTest.draws is False:
+            self.fail("the first window stayed empty")
         program = Program(*args, env=env)
         self.addCleanup(program.stop)
+        self.addCleanup(program.keep, self.id())
         program.show(title, size)
+        WindowTest.draws = True
         return program
 
 
