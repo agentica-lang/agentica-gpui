@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gpui::{App, ExternalPaths, PathPromptOptions, Window};
+use gpui::{App, ExternalPaths, PathPromptOptions, Task, Window};
 
 use crate::bell::{End, descriptor, pair};
 use crate::gpui_window_native::Question;
@@ -57,8 +57,8 @@ pub fn check(question: &Question) -> Result<(), String> {
     }
 }
 
-/// Opens the dialog, and answers when the user is done with it.
-pub fn ask(question: &Question, dialog: Arc<Dialog>, cx: &mut App) {
+/// Opens the dialog, and answers when the user is done with it, as long as the task is kept.
+pub fn ask(question: &Question, dialog: Arc<Dialog>, cx: &mut App) -> Task<()> {
     let choose = |directories: bool| PathPromptOptions {
         files: !directories,
         directories,
@@ -88,11 +88,14 @@ pub fn ask(question: &Question, dialog: Arc<Dialog>, cx: &mut App) {
             Err(_) => Err("the window is closed".to_string()),
         });
     })
-    .detach();
 }
 
 fn text(path: PathBuf) -> Result<String, String> {
-    path.into_os_string().into_string().map_err(|name| format!("a name that is not UTF-8: {}", name.to_string_lossy()))
+    let text = path.into_os_string().into_string();
+    // As `Path` and `Dir` of Agentica give them.
+    #[cfg(windows)]
+    let text = text.map(|text| text.replace('\\', "/"));
+    text.map_err(|name| format!("a name that is not UTF-8: {}", name.to_string_lossy()))
 }
 
 /// The full paths of a drop. A name that is not UTF-8 is left out, as a string of the program cannot hold it.

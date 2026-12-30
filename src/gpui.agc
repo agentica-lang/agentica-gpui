@@ -11,7 +11,7 @@ end
 
 ## What `Ui.Event.Own` and `Ui.Sub.Events` carry.
 enum Event
-  ## The full paths of the files and folders that the user dropped on the window.
+  ## The full paths of the files and folders that the user dropped on the window, with `/` on Windows too.
   Dropped(List[String])
 end
 

@@ -42,7 +42,11 @@ window: build window-test
 
 # With the library that is in native/. On Linux the windows are on a virtual display. On macOS and Windows they are
 # on the screen, for some seconds, and test_window.py, which needs X11, does not run.
-ifneq ($(filter Darwin Windows_NT,$(OS) $(shell uname -s)),)
+ifeq ($(OS),Windows_NT)
+window-test: deps
+	AGENTICA="$(AGENTICA)" $(PYTHON) test/test_after.py -v
+	AGENTICA="$(AGENTICA)" $(PYTHON) test/test_windows.py -v
+else ifeq ($(shell uname -s),Darwin)
 window-test: deps
 	AGENTICA="$(AGENTICA)" $(PYTHON) test/test_after.py -v
 else

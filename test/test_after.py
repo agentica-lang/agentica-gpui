@@ -102,8 +102,9 @@ class ScreenTest(unittest.TestCase):
         while lines[-1:] not in (["after\n"], [""]):
             lines.append(process.stdout.readline())
         self.assertEqual("".join(lines), f"{said}the loop ended\nafter\n")
-        self.wait_for(process, "empty screen",
-                      lambda: self.pixels(f"{name}-after", red) < LEAST and not screen.windows(process.pid))
+        # The picture is from after the last window left.
+        self.wait_for(process, "empty screen", lambda: not screen.windows(process.pid) and
+                      self.pixels(f"{name}-after", red) < LEAST and not screen.windows(process.pid))
         _, errors = process.communicate(timeout=30)
         self.assertEqual((process.returncode, errors), (3, ""))
 

@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 use gpui::WindowingRequest;
 use gpui::{
-    App, AppContext, AsyncApp, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, px, size,
+    App, AppContext, AsyncApp, Bounds, QuitMode, Task, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, px,
+    size,
 };
 #[cfg(target_os = "linux")]
 use gpui::{GraphicalEnvironment, WindowingModes};
@@ -131,6 +132,8 @@ fn drive(title: String, width: i64, height: i64, link: Arc<Link>) {
 }
 
 fn run(title: String, width: f32, height: f32, link: Arc<Link>) {
+    #[cfg(windows)]
+    crate::win::draw_in_real_pixels();
     // At its start GPUI takes XDG_ACTIVATION_TOKEN and WAYLAND_SOCKET out of the environment, when they are set, beside
     // the threads of the VM: open the window before the work that reads the environment.
     #[cfg(not(target_os = "linux"))]
@@ -180,12 +183,15 @@ async fn serve(window: WindowHandle<Stage>, link: &Link, cx: &mut AsyncApp) {
         window.activate_window();
     });
     link.opening.give(Ok(Vec::new()));
+    // On Windows a dialog that is open goes when its task does, before the loop ends.
+    let mut dialogs = Vec::new();
     loop {
         let shown = match link.order().await {
             Order::Show(picture) => window.update(cx, |stage, _, cx| stage.show(picture, cx)),
             Order::Paint(shapes) => window.update(cx, |stage, _, cx| stage.paint(shapes, cx)),
             Order::Ask(question, dialog) => {
-                cx.update(|cx| files::ask(&question, dialog, cx));
+                dialogs.retain(|asked: &Task<()>| !asked.is_ready());
+                dialogs.push(cx.update(|cx| files::ask(&question, dialog, cx)));
                 Ok(())
             }
             Order::Quit => return,

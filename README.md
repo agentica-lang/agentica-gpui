@@ -1,6 +1,6 @@
 # agentica-gpui
 
-Native windows for [Agentica](https://github.com/agentica-lang/agentica) apps, on Linux and on macOS (see [macOS](#macos)). An app is written with [`ui`](https://www.agentica-lang.com/packages/ui/) (a model, an `update` and a `view`), and this package shows it in a window drawn with [GPUI](https://github.com/zed-industries/gpui).
+Native windows for [Agentica](https://github.com/agentica-lang/agentica) apps, on Linux, on macOS (see [macOS](#macos)) and on Windows (see [Windows](#windows)). An app is written with [`ui`](https://www.agentica-lang.com/packages/ui/) (a model, an `update` and a `view`), and this package shows it in a window drawn with [GPUI](https://github.com/zed-industries/gpui).
 
 ![The music player of examples/player, dark](docs/player.png)
 
@@ -57,7 +57,7 @@ After three presses, closing the window prints `ok(3)`.
 
 A column with nothing but buttons inside a `Scroll` is drawn as a flat list to pick from, with its strong button as the picked row. A row that starts with a button and goes on with texts and icon buttons is one too, and a text makes it grey. It takes only the first of some quick presses at one place, such as a double click (0.4 s on Linux), so that the second one does not meet the next row. With any other widget in the column they are common widgets, and the list goes back to its top when it changes from one to the other. A strong icon button is larger than a quiet one, and a row of only icon buttons is drawn close together.
 
-Files and folders dropped on the window come as `Gpui.Event.Dropped(paths)`, with their full paths, to an app that asks for them:
+Files and folders dropped on the window come as `Gpui.Event.Dropped(paths)`, with their full paths (with `/` on Windows too), to an app that asks for them:
 
 ```agentica
 subscriptions: some(->(_model: Model) { [Ui.Sub.Events(->(event: Gpui.Event) { Msg.Platform(event) })] })
@@ -77,7 +77,7 @@ What the dialogs cannot say:
 
 - A dialog that fails after it opened, or files that have no path on this machine, look like a cancel.
 - When the program of the dialog dies, the call waits until the window closes.
-- A task that is cancelled leaves its dialog on the screen.
+- A task that is cancelled leaves its dialog on the screen, until the window closes on macOS and Windows.
 - In a dialog, and in a drop on Wayland, GPUI takes the path of an address of any kind: `trash:///a.mp3` comes as `/a.mp3`. On X11 only files come.
 
 It shows PNG, JPEG, WebP, GIF and SVG files, and an animated WebP or GIF moves. A file is read once while it stays in the tree. All the pictures of an animation are in memory at once, 4 bytes a pixel. The orientation that the EXIF data of a WebP gives is not applied. These are not shown:
@@ -106,7 +106,7 @@ or, from the root, `make player` (with `make player ARGS=[PATH]`), which builds 
 - The buttons above the list open files or a list, open a folder, save the list and clear it. What is opened takes the place of the list and plays. The x of a row takes it off the list, never off the disk.
 - Files, folders and lists dropped on the window go to the end of the list.
 - A folder gives its files in order of name, and then those of the folders in it, one after the other. Names that start with a dot and links to folders are left out, and the player says when a folder cannot be read. The list holds 10,000 tracks, and the player says when it was cut.
-- A saved list is an `.m3u8` in UTF-8, with a path on each line, relative for the files under its folder. A list of another program may be up to 16 MiB; addresses of the network, other lists and Windows drives in it are left out, and the player says how many. To save over such a list loses them, and its titles and comments.
+- A saved list is an `.m3u8` in UTF-8, with a path on each line, relative for the files under its folder. A list of another program may be up to 16 MiB; addresses of the network, other lists and, except on Windows, Windows drives in it are left out, and the player says how many. To save over such a list loses them, and its titles and comments.
 - The gear beside the volume opens the options above the list, and closes them, as their last button does. They are for the picture (the 3D animation, or bars, rings or a wave that follow the sound), for the repeat (off, all or one) and for the shuffle. The next run starts without them.
 - A shuffle plays each track once, from the one that plays now, and then stops, or starts the same order again with "All". A song that is picked in the list comes right after the one that played, and a track that comes later goes to the end.
 - A picture of the sound moves some 30 times a second. When the sound stops it comes to rest, and then costs nothing.
@@ -122,15 +122,15 @@ ffmpeg -framerate 24 -i /tmp/ribbons/%03d.png -c:v libwebp_anim -quality 82 -com
 
 ## Build
 
-Needs Agentica 0.50.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`; its `cargo` comes before any other in `PATH`), a C compiler and, on Debian or Ubuntu:
+Needs Agentica 0.50.0 or later, Rust (rustup takes the version of `rust-toolchain.toml`; its `cargo` comes before any other in `PATH`), a C compiler, on Windows what [its section](#windows) says and, on Debian or Ubuntu:
 
 ```sh
 sudo apt install pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
 ```
 
-`make build` puts the native library, about 29 MB, in `native/` (`libgpui_window.so` on Linux, `libgpui_window.dylib` on macOS). The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL, on Linux; on macOS it needs the desktop session of a user.
+`make build` puts the native library, about 29 MB, in `native/` (`libgpui_window.so` on Linux, `libgpui_window.dylib` on macOS, `gpui_window.dll` on Windows). The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL, on Linux; on macOS and Windows it needs the desktop session of a user.
 
-`make test` runs all the tests. The ones with windows use a virtual display on Linux and need `python3`, `xvfb`, `xauth`, `libxtst6` and `mesa-vulkan-drivers`. On macOS they open and close windows on the screen for some seconds, and the ones that need X11 do not run.
+`make test` runs all the tests. The ones with windows use a virtual display on Linux and need `python3`, `xvfb`, `xauth`, `libxtst6` and `mesa-vulkan-drivers`. On macOS and Windows they open and close windows on the screen for some seconds, on Windows they also move the mouse and press keys, and the ones that need X11 do not run.
 
 ## macOS
 
@@ -143,6 +143,22 @@ The window runs on the main thread of the process, which Agentica gives it. So:
 - Nobody has tried to end the window while it fills the screen, in a space of its own.
 
 The CI builds and tests it on macOS 15 with Intel and on macOS 26 with Apple silicon, with real windows: one that the user closes, one that quits as from the Dock, one whose task ends, one with a dialog open, one with a dialog that was just asked for, and a tree of 200 nested widgets. The first five tests ask that the window leaves the screen and that the program goes on, with its own exit status. macOS 26 with Intel is not tested: on the machine of the CI the icon service of macOS does not answer, and AppKit waits for it when the window opens. An earlier version ran the player on a Mac with Intel, with its dialogs and with sound. Nobody has tried this version by hand, and drops, the answer of a dialog, the mouse and the theme have no test on macOS.
+
+## Windows
+
+It builds with the Rust toolchain for MSVC, the default of rustup on Windows, and the Build Tools of Visual Studio with a Windows SDK, whose `fxc.exe` compiles the shaders of GPUI. `make` needs a POSIX shell in `PATH`, such as the one of Git for Windows. Without `make`, run what `make build` does:
+
+```sh
+agentica install
+agentica deps/native-gen/cli.agc build src/gpui.agc
+```
+
+The library needs no Visual C++ redistributable. It draws with Direct3D 11.
+
+- The window draws in the real pixels of a scaled screen, and follows it from one screen to another. The dialogs of the system do not: Windows may stretch them, as `agentica.exe` does not say that it knows about scaled screens.
+- When the user logs off or shuts Windows down with a window open, GPUI ends the program with the status 0, and what comes after the window does not run.
+
+The CI builds and tests it on Windows Server 2025 (x86-64), with a screen that is not scaled and with Direct3D in software: the window that the user closes, the one whose task ends, one with a dialog open, a tree of 200 nested widgets, clicks, Alt+F4, a file chosen in the dialog and a dialog that is cancelled, and the player with a folder, on a machine with no sound. Nobody has tried it by hand, on Windows 10 or 11, on a scaled screen or with sound, and drops have no test on Windows.
 
 ## Use it in an app
 
@@ -161,7 +177,6 @@ Then `import Gpui from "pkg/gpui/gpui"`.
 - A drop on X11 from a program that is slower to give the list of files than the user is to let go: with GPUI 0.3.0 the files come at the next click, and the drop after it is lost.
 - Drops on Wayland are not tested. One that ends before the list was read is lost.
 - Text fields and web pages: the window shows a line that says so.
-- Windows.
 - The keyboard: only the mouse uses the widgets.
 - A scroll bar: a list scrolls with the wheel or the touchpad.
 - Many windows one after another in one program: GPUI 0.3.0 keeps some idle threads of each until the program ends.
