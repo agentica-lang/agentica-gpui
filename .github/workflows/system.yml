@@ -78,6 +78,9 @@ jobs:
           name: archive-${{ inputs.system }}
           path: dist/
           if-no-files-found: error
+      # Its `minos` is the oldest macOS that loads it.
+      - if: runner.os == 'macOS'
+        run: vtool -show-build native/libgpui_window.dylib
       # The library must not need the Visual C++ redistributable.
       - if: runner.os == 'Windows'
         run: |

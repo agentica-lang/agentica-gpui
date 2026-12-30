@@ -130,6 +130,8 @@ sudo apt install pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev li
 
 `make build` puts the native library, about 29 MB, in `native/` (`libgpui_window.so` on Linux, `libgpui_window.dylib` on macOS, `gpui_window.dll` on Windows). The first build takes some ten minutes. A window needs Wayland or X11, and Vulkan or OpenGL, on Linux; on macOS and Windows it needs the desktop session of a user.
 
+For a window that stays empty, `GPUI_LOG=FILE agentica app.agc` writes to the file which graphics device GPUI took, and its errors.
+
 `make test` runs all the tests. The ones with windows use a virtual display on Linux and need `python3`, `xvfb`, `xauth`, `libxtst6` and `mesa-vulkan-drivers`. On macOS and Windows they open and close windows on the screen for some seconds, on Windows they also move the mouse and press keys, and the ones that need X11 do not run.
 
 ## macOS
@@ -163,7 +165,7 @@ The CI builds and tests it on Windows Server 2025 (x86-64), with a screen that i
 
 ## Use it in an app
 
-In the folder of the app, which has an `agentica.toml`:
+From the first release, 0.1.0, on, in the folder of the app, which has an `agentica.toml`:
 
 ```sh
 agentica add ui https://github.com/agentica-lang/packages --tag ui-0.3.0 --subdir ui
@@ -172,21 +174,21 @@ agentica add gpui https://github.com/agentica-lang/agentica-gpui --tag 0.1.0
 
 Then `import Gpui from "pkg/gpui/gpui"`. `agentica install` downloads the native library of the system, some 12 MB, and checks its SHA-256; it needs no Rust.
 
-| System | Library |
-|---|---|
-| Linux, x86-64 | in the release; needs glibc 2.35 or later (Ubuntu 22.04, Debian 12) |
-| macOS, Apple silicon | in the release |
-| Windows, x86-64 | in the release |
-| macOS, Intel | [from the source](#from-the-source) |
-| Linux, arm64 | not tested; the one of the release does not open there |
+| System | Library | Tested by the CI on |
+|---|---|---|
+| Linux, x86-64 | in the release; needs glibc 2.35 or later | Ubuntu 22.04 and 26.04, with no graphics card |
+| macOS, Apple silicon | in the release | macOS 26 |
+| Windows, x86-64 | in the release | Windows Server 2025 |
+| macOS, Intel | [from the source](#from-the-source) | macOS 15 |
+| Linux, arm64 | the one of the release does not open there | |
 
-On Linux the desktop has the other libraries that it needs. On a small system: `sudo apt install libfontconfig1 libwayland-client0 libxkbcommon-x11-0`, and a driver for Vulkan or OpenGL.
+On Linux the desktop has the other libraries that it needs. On a small system: `sudo apt install libfontconfig1 libwayland-client0 libxkbcommon-x11-0`, a font with latin letters, and a driver for Vulkan or OpenGL. On X11 with no graphics card, the software driver of Mesa before 24.0, as in Ubuntu 22.04 and Debian 12, may leave the window empty.
 
 The libraries are not signed by a known developer. macOS and Windows ask about files that a browser downloaded, and `agentica install` does not mark its files as such, so no question is expected. Smart App Control of Windows 11, where it is on, may refuse the library. After a download with a browser, macOS refuses it until `xattr -d com.apple.quarantine FILE`.
 
 ### From the source
 
-Clone this repository beside the app, run `make build` in its `main` branch (see [Build](#build)) and name it by its path:
+Clone this repository beside the app, run `make build` in it (see [Build](#build)), in `main` or in the tag `native-X.Y.Z` of a release, which has the same sources as `X.Y.Z`, and name it by its path:
 
 ```toml
 [dependencies]

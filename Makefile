@@ -74,10 +74,11 @@ endif
 
 # In agentica.toml, the libraries of the release native-VERSION in place of the files of native/.
 name-release:
-	gh release download native-$(VERSION) --repo $(REPOSITORY) --pattern '*.tar.gz' --dir dist/native-$(VERSION)
+	gh release download native-$(VERSION) --repo $(REPOSITORY) --pattern '*.tar.gz' --clobber --dir dist/native-$(VERSION)
 	$(PYTHON) tools/release.py manifest https://github.com/$(REPOSITORY)/releases/download/native-$(VERSION) dist/native-$(VERSION)
 	$(AGENTICA) update
 	cd examples/player && $(AGENTICA) update
+	$(PYTHON) tools/release.py locks
 
 # The player on this desktop, for example: make player ARGS=Music
 player: build

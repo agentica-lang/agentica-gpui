@@ -1,4 +1,5 @@
-"""The archives of a release: `pack` makes the one of this system, and `manifest` names three of them in agentica.toml."""
+"""The archives of a release: `pack` makes the one of this system, `manifest` names three of them in agentica.toml, and
+`locks` checks that `agentica update` changed nothing else."""
 
 import argparse
 import gzip
@@ -12,7 +13,10 @@ import sys
 import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LICENSE = re.compile(r"licen[cs]e|copying|notice|copyright|unlicense", re.IGNORECASE)
+# FTL.TXT is the license of FreeType.
+LICENSE = re.compile(r"licen[cs]e|copying|notice|copyright|unlicense|ftl\.txt$", re.IGNORECASE)
+CODE = {".rs", ".c", ".h"}
+LOCKS = ["agentica.lock", "examples/player/agentica.lock"]
 # The key of agentica.toml, the target and the library. It has one key for macOS, which is Apple silicon.
 PUBLISHED = [
     ("linux", "linux-x86_64", "libgpui_window.so"),
@@ -50,10 +54,12 @@ def output(*command):
 
 
 def linked_crates():
-    """The crates that are in the library: not the ones that only build or test it."""
+    """The crates that are in the library: not the ones that only build or test it, nor the macros of the compiler."""
     host = re.search(r"^host: (\S+)$", output("rustc", "-vV"), re.MULTILINE)[1]
     found = json.loads(output("cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", host))
-    needs = {node["id"]: [need["pkg"] for need in node["deps"] if any(kind["kind"] is None for kind in need["dep_kinds"])]
+    macros = {crate["id"] for crate in found["packages"] if any("proc-macro" in made["kind"] for made in crate["targets"])}
+    needs = {node["id"]: [need["pkg"] for need in node["deps"] if need["pkg"] not in macros
+                          and any(kind["kind"] is None for kind in need["dep_kinds"])]
              for node in found["resolve"]["nodes"]}
     linked, waiting = set(), [found["resolve"]["root"]]
     while waiting:
@@ -64,6 +70,20 @@ def linked_crates():
     return sorted((crate for crate in found["packages"] if crate["id"] in linked), key=lambda crate: crate["id"])
 
 
+def license_texts(crate):
+    folder = pathlib.Path(crate["manifest_path"]).parent
+    texts = [file.read_text("utf-8", "replace") for file in sorted(folder.rglob("*"))
+             if file.is_file() and LICENSE.match(file.name) and file.suffix not in CODE
+             and "tests" not in file.relative_to(folder).parts]
+    if texts:
+        return texts
+    if "Apache-2.0" in (crate["license"] or ""):
+        return [(ROOT / "LICENSE").read_text("utf-8")]
+    if crate["license"] == "MIT":
+        return [MIT]
+    sys.exit(f"{crate['name']} has no text of its license, {crate['license']}")
+
+
 def notices():
     """Every crate, and each text of a license once, with the crates that carry it."""
     crates, carriers = [], {}
@@ -71,12 +91,7 @@ def notices():
         name = f"{crate['name']} {crate['version']}"
         source = f"https://crates.io/crates/{crate['name']}/{crate['version']}" if crate["source"] else crate["repository"]
         crates.append(", ".join(filter(None, [name, crate["license"], *crate["authors"], source])))
-        folder = pathlib.Path(crate["manifest_path"]).parent
-        texts = [file.read_text("utf-8", "replace") for file in sorted(folder.iterdir())
-                 if file.is_file() and LICENSE.match(file.name)]
-        if not texts:
-            texts = [MIT if crate["license"] == "MIT" else (ROOT / "LICENSE").read_text("utf-8")]
-        for text in texts:
+        for text in license_texts(crate):
             carriers.setdefault(text.strip(), []).append(name)
     parts = ["The library has the code of these crates, with their authors and their source:", "\n".join(crates)]
     for text, names in carriers.items():
@@ -103,28 +118,40 @@ def pack(folder):
 
 
 def manifest(text, url, archives):
-    """The text of agentica.toml with a download at `url` in place of each file whose archive is in `archives`."""
+    """The text of agentica.toml with a download at `url` in the row of each system whose archive is in `archives`."""
     for system, name, library in PUBLISHED:
         archive = archives / archive_name(name)
         if archive.exists():
             sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
             row = f'{system} = {{ url = "{url}/{archive.name}", sha256 = "{sha256}", member = "{library}" }}'
-            text, count = re.subn(rf"^{system} = \{{ file = .*$", row, text, flags=re.MULTILINE)
+            text, count = re.subn(rf"^{system} = \{{ .*$", row, text, flags=re.MULTILINE)
             if count != 1:
-                sys.exit(f"agentica.toml has no file for {system}")
+                sys.exit(f"agentica.toml has no row for {system}")
     return text
+
+
+def check_locks():
+    """`agentica update` may also move a package, which is not the work of a release."""
+    for lock in LOCKS:
+        before = subprocess.run(["git", "show", f"HEAD:{lock}"], cwd=ROOT, stdout=subprocess.PIPE, check=True).stdout.decode()
+        packages = [text.partition("[[native-artifact]]")[0].strip() for text in (before, (ROOT / lock).read_text("utf-8"))]
+        if packages[0] != packages[1]:
+            sys.exit(f"a package changed in {lock}: do that in a PR first")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("pack").add_argument("folder", type=pathlib.Path)
+    commands.add_parser("locks")
     naming = commands.add_parser("manifest")
     naming.add_argument("url")
     naming.add_argument("archives", type=pathlib.Path)
     given = parser.parse_args()
     if given.command == "pack":
         return pack(given.folder)
+    if given.command == "locks":
+        return check_locks()
     missing = [name for _, name, _ in PUBLISHED if not (given.archives / archive_name(name)).exists()]
     if missing:
         sys.exit(f"no archive for {', '.join(missing)}")

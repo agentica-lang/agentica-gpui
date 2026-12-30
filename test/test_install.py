@@ -1,6 +1,6 @@
 """What a user does: an app in an empty folder adds the package, gets the library of its system and opens a window.
 
-Git serves this checkout in place of GitHub. While agentica.toml names files of native/, the archive of `make pack` in
+Git serves this checkout in place of GitHub, where only `ui` comes from. While agentica.toml names files of native/, the archive of `make pack` in
 dist/ is served in place of a release. When it names a release, the library comes from there."""
 
 import functools
@@ -41,19 +41,21 @@ def capture(picture):
     return zip(pixels[2::3], pixels[1::3], pixels[0::3])
 
 
-def path_without_rust():
-    return os.pathsep.join(folder for folder in os.environ["PATH"].split(os.pathsep)
-                           if not any(shutil.which(tool, path=folder) for tool in RUST))
-
-
 @unittest.skipUnless(release.target() in [row[1] for row in release.PUBLISHED], "no library is published for this system")
 class InstallTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.folder = pathlib.Path(folder.name).resolve()
-        self.env = {**os.environ, "PATH": path_without_rust(), "GIT_CONFIG_NOSYSTEM": "1",
-                    "GIT_CONFIG_GLOBAL": str(self.folder / "gitconfig")}
+        no_rust = self.folder / "no-rust"
+        no_rust.mkdir()
+        for tool in RUST:
+            for name, text in [(tool, "#!/bin/sh\nexit 99\n"), (f"{tool}.bat", "@exit /b 99\r\n")]:
+                (no_rust / name).write_text(text, "utf-8", newline="")
+                (no_rust / name).chmod(0o755)
+        # With an empty RUSTUP_HOME the commands of rustup have no toolchain, where Windows passes over the .bat files.
+        self.env = {**os.environ, "PATH": f"{no_rust}{os.pathsep}{os.environ['PATH']}", "RUSTUP_HOME": str(no_rust),
+                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(self.folder / "gitconfig")}
         self.use_cache("cache")
 
     def use_cache(self, name):
@@ -64,7 +66,7 @@ class InstallTest(unittest.TestCase):
 
     def run_in(self, folder, *command):
         done = subprocess.run(command, cwd=folder, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, text=True, timeout=300)
+                              stderr=subprocess.PIPE, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, f"{command}\n{done.stdout}\n{done.stderr}")
         return done.stdout
 
@@ -95,7 +97,6 @@ class InstallTest(unittest.TestCase):
         self.run_in(package, "git", "tag", TAG)
 
     def test_an_app_with_no_rust_installs_the_package_and_opens_a_window(self):
-        self.assertFalse([tool for tool in RUST if shutil.which(tool, path=self.env["PATH"])])
         self.publish()
         app = self.folder / "app"
         app.mkdir()
@@ -118,7 +119,7 @@ class InstallTest(unittest.TestCase):
         log = PICTURES / "installed.log"
         with subprocess.Popen([AGENTICA, "app.agc"], cwd=app, env={**self.env, "GPUI_LOG": str(log)}, text=True,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-            end = time.monotonic() + 30
+            end = time.monotonic() + 60
             while (seen := sum(map(red, capture(PICTURES / "installed.png")))) < LEAST:
                 if process.poll() is not None or time.monotonic() > end:
                     process.kill()

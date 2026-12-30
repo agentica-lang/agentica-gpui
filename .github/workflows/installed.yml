@@ -44,6 +44,8 @@ jobs:
       # Its Mesa is 23.2: see test/hidden.sh.
       - if: matrix.runner == 'ubuntu-22.04'
         run: echo "XVFB_ARGS=-extension Composite" >> "$GITHUB_ENV"
+      # The locks fit agentica.toml.
+      - run: make deps
       - run: make install-test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
