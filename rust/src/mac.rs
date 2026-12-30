@@ -5,27 +5,27 @@ use std::sync::OnceLock;
 use objc2::ffi::class_addMethod;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{MainThreadMarker, sel};
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
-use objc2_foundation::NSPoint;
+use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSSavePanel, NSWorkspace};
+use objc2_foundation::{NSNotificationCenter, NSPoint};
 
 static ON_TERMINATE: OnceLock<fn()> = OnceLock::new();
 
 /// Calls `then` when the system wants the app to quit (the Dock, a logout), and the process does not end with it. Call
 /// it before the app runs, as AppKit may look at the methods of the delegate only once.
-pub fn on_terminate(then: fn()) {
-    let Some(delegate) = AnyClass::get(c"GPUIApplicationDelegate") else { return };
-    if ON_TERMINATE.set(then).is_err() {
-        return;
-    }
+pub fn on_terminate(then: fn()) -> Result<(), &'static str> {
+    let delegate = AnyClass::get(c"GPUIApplicationDelegate").ok_or("GPUI has no delegate for the app")?;
+    ON_TERMINATE.set(then).map_err(|_| "the app has run already")?;
     let method: extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> usize = should_terminate;
     // SAFETY: the runtime calls a method through its real type, which the encoding gives: an unsigned long from the
     // object, the selector and one more object.
     let method =
         unsafe { std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> usize, Imp>(method) };
     let class = std::ptr::from_ref(delegate).cast_mut();
-    // SAFETY: the class is registered, and the runtime takes new methods for such a class from any thread. GPUI has no
-    // method of this name, and with one this would change nothing.
-    unsafe { class_addMethod(class, sel!(applicationShouldTerminate:), method, c"Q@:@".as_ptr()) };
+    // SAFETY: the class is registered, and the runtime takes new methods for such a class from any thread. The method
+    // and its encoding agree.
+    let added = unsafe { class_addMethod(class, sel!(applicationShouldTerminate:), method, c"Q@:@".as_ptr()) };
+    // GPUI has the method then, and may end the process with it.
+    if added.as_bool() { Ok(()) } else { Err("GPUI ends the app in a way of its own") }
 }
 
 extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> usize {
@@ -40,6 +40,12 @@ extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> u
 pub fn stop() {
     let Some(main) = MainThreadMarker::new() else { return };
     let app = NSApplication::sharedApplication(main);
+    // A dialog is no window of GPUI, and with no loop nothing closes it.
+    for panel in app.windows().iter().filter_map(|window| window.downcast::<NSSavePanel>().ok()) {
+        // SAFETY: `cancel:` takes any sender, nil too.
+        unsafe { panel.cancel(None) };
+        panel.orderOut(None);
+    }
     app.stop(None);
     let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
         NSEventType::ApplicationDefined,
@@ -55,4 +61,17 @@ pub fn stop() {
     if let Some(event) = event {
         app.postEvent_atStart(&event, true);
     }
+}
+
+/// GPUI leaves its delegate, which panics without GPUI, to the next loop of the process. Call it when `run` returned.
+pub fn forget_app() {
+    let Some(main) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(main);
+    let Some(delegate) = app.delegate() else { return };
+    let delegate: &AnyObject = (*delegate).as_ref();
+    for center in [NSNotificationCenter::defaultCenter(), NSWorkspace::sharedWorkspace().notificationCenter()] {
+        // SAFETY: any object may be taken off, and this one is alive.
+        unsafe { center.removeObserver(delegate) };
+    }
+    app.setDelegate(None);
 }

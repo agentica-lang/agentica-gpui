@@ -20,7 +20,7 @@ rust/src/theme.rs        the colors, light and dark
 rust/src/gpui_window_native.rs   made by native-gen from src/gpui.agc
 examples/counter.agc     the example of the README
 examples/player/         the music player: model.agc, turns.agc (which track is next), picture.agc (the pictures that follow the sound) and playlist.agc are pure, disk.agc reads and writes files, playback.agc has the sound (package `audio`), art/ its pictures
-test/test_after.py       what a program does after its window, on Linux and macOS; on macOS also the close button and the Dock
+test/test_after.py       what a program does after its window, on Linux and macOS; on macOS also the screen, the close button, the Dock and a dialog
 test/test_window.py      real windows on a virtual display; test/display.py is its mouse and camera, test/portal.py its file dialogs
 ```
 

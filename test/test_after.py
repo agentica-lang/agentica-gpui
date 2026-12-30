@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -15,27 +16,51 @@ SCRATCH = pathlib.Path(tempfile.gettempdir())
 PICTURES = pathlib.Path(os.environ.get("PICTURES", SCRATCH))
 AGENTICA = os.environ.get("AGENTICA", "agentica")
 AFTER = [AGENTICA, str(ROOT / "test/fixtures/after.agc")]
+# Of the pixels of a window.
+LEAST = 20_000
 
 
 class AfterTest(unittest.TestCase):
     def test_the_program_goes_on_and_gives_its_status(self):
-        for case, said in [("size", "no window: a window cannot be 0 by 300\n"), ("quit", "ok(20)\n"),
-                           ("task", "open\n"), ("cancel", "")]:
+        # "the loop ended" is a second `main def` that came back: the main thread runs one at a time.
+        for case, said in [("size", "no window: a window cannot be 0 by 300\nthe loop ended\n"), ("quit", "ok(20)\n"),
+                           ("task", "ok(20)\nthe loop ended\n"), ("cancel", "the loop ended\n")]:
             with self.subTest(case):
-                ran = subprocess.run([*AFTER, case], capture_output=True, text=True, timeout=60)
+                ran = subprocess.run([*AFTER, case], capture_output=True, text=True, timeout=60,
+                                     stdin=subprocess.DEVNULL)
                 self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (3, f"{said}after\n", ""))
+
+
+def red(pixel):
+    return pixel[2] > 200 and pixel[0] < 90 and pixel[1] < 90
+
+
+def green(pixel):
+    return pixel[1] > 200 and pixel[0] < 90 and pixel[2] < 140
 
 
 @unittest.skipUnless(sys.platform == "darwin", "the screen of macOS")
 class MacTest(unittest.TestCase):
     def start(self, *command):
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True)
+        limit = threading.Timer(120, process.kill)
+        limit.start()
         self.addCleanup(process.communicate)
         self.addCleanup(process.kill)
+        self.addCleanup(limit.cancel)
         return process
 
-    def screen(self, name):
-        """The pixels of the screen, as (blue, green, red)."""
+    def wait_for(self, process, what, check):
+        """Waits while the program runs, so what goes away does not go with the process."""
+        end = time.monotonic() + 30
+        while not check():
+            self.assertLess(time.monotonic(), end, f"no {what}")
+            time.sleep(0.3)
+        self.assertIsNone(process.poll(), f"the program ended before: {what}")
+
+    def pixels(self, name, color):
+        """How many of the screen have the color, which gets (blue, green, red)."""
         PICTURES.mkdir(parents=True, exist_ok=True)
         picture, plain = PICTURES / f"{name}.png", SCRATCH / "gpui-screen.bmp"
         subprocess.run(["screencapture", "-x", str(picture)], check=True, timeout=60)
@@ -43,22 +68,21 @@ class MacTest(unittest.TestCase):
                        stdout=subprocess.DEVNULL)
         data = plain.read_bytes()
         start, bits = int.from_bytes(data[10:14], "little"), int.from_bytes(data[28:30], "little")
-        return zip(*(data[start + at::bits // 8] for at in range(3)))
+        return sum(map(color, zip(*(data[start + at::bits // 8] for at in range(3)))))
 
-    def shows(self, process, name, is_there, least):
-        """Waits until so many pixels of the screen are the ones of the window."""
-        end = time.monotonic() + 60
-        while time.monotonic() < end:
-            self.assertIsNone(process.poll(), "the program ended with no window")
-            if sum(map(is_there, self.screen(name))) >= least:
-                return
-            time.sleep(0.5)
-        self.fail(f"nothing of the window on the screen: see {name}.png")
+    def shows(self, process, name, color):
+        self.wait_for(process, "window", lambda: self.pixels(name, color) >= LEAST)
 
     def script(self, *args):
         ran = subprocess.run(["osascript", *args], capture_output=True, text=True, timeout=60)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         return ran.stdout.strip()
+
+    def windows(self, process):
+        """How many windows of the program are on the screen."""
+        listed = "ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))"
+        own = f"{listed}.filter(window => window.kCGWindowOwnerPID == {process.pid}).length"
+        return int(self.script("-l", "JavaScript", "-e", f"ObjC.import('CoreGraphics'); {own}"))
 
     def quit(self, process):
         """What the Dock does."""
@@ -70,20 +94,42 @@ class MacTest(unittest.TestCase):
         self.script("-e", f'tell application "System Events" to tell (first process whose unix id is {process.pid}) '
                           'to click (first button of window 1 whose subrole is "AXCloseButton")')
 
+    def goes_on(self, process, name, said):
+        """The loop has ended and its window has left the screen, while the program waits for its input to end.
+
+        Only the loop takes a window off the screen, and only when it has returned does another `main def` run."""
+        lines = []
+        while lines[-1:] not in (["after\n"], [""]):
+            lines.append(process.stdout.readline())
+        self.assertEqual("".join(lines), f"{said}the loop ended\nafter\n")
+        self.wait_for(process, "empty screen",
+                      lambda: self.windows(process) == 0 and self.pixels(f"{name}-after", red) < LEAST)
+        _, errors = process.communicate(timeout=30)
+        self.assertEqual((process.returncode, errors), (3, ""))
+
     def test_the_user_ends_the_app_and_not_the_program(self):
-        red = lambda pixel: pixel[2] > 200 and pixel[0] < 90 and pixel[1] < 90
         for name, end in [("closed", self.close), ("quit", self.quit)]:
             with self.subTest(name):
                 process = self.start(*AFTER, "wait")
-                self.shows(process, name, red, 20_000)
+                self.shows(process, name, red)
                 end(process)
-                said, errors = process.communicate(timeout=30)
-                self.assertEqual((process.returncode, said, errors), (3, "ok(0)\nafter\n", ""))
+                self.goes_on(process, name, "ok(0)\n")
+
+    def test_the_window_goes_with_the_task_that_opened_it(self):
+        process = self.start(*AFTER, "task", "160")
+        self.shows(process, "task", red)
+        self.goes_on(process, "task", "ok(160)\n")
+
+    def test_an_open_dialog_goes_with_the_window(self):
+        process = self.start(*AFTER, "dialog", "200")
+        self.wait_for(process, "dialog", lambda: self.windows(process) > 1)
+        self.pixels("dialog", red)
+        self.goes_on(process, "dialog", "ok(200)\n")
 
     def test_a_tree_at_the_depth_limit_draws_in_half_of_the_stack(self):
         limited = 'ulimit -s 4096 && exec "$@"'
         process = self.start("sh", "-c", limited, "sh", AGENTICA, str(ROOT / "test/fixtures/deep.agc"))
-        self.shows(process, "deep", lambda pixel: min(pixel) > 250, 50_000)
+        self.shows(process, "deep", green)
         self.quit(process)
         said, errors = process.communicate(timeout=30)
         self.assertEqual((process.returncode, said, errors), (0, "ok(0)\n", ""))

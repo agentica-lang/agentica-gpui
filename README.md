@@ -139,8 +139,10 @@ The window runs on the main thread of the process, which Agentica gives it. So:
 - A program opens one window. After it, and after an open that failed or was cancelled, `Gpui.open` gives an error.
 - While the window is open, every other `main def` of the program waits, and so does the free of what one made ([#11](https://github.com/agentica-lang/agentica-gpui/issues/11)).
 - When the system wants the app to quit, from the Dock or at a logout, the app gets `Ui.Event.Back` and its window closes. The program ends by itself, so that logout is cancelled.
+- When the program goes on for long after its window, it does not answer the system: a logout then waits for it, or asks the user to force it to quit.
+- Nobody has tried to end the window while it fills the screen, in a space of its own.
 
-The CI builds the library on macOS 15 with Intel and on Apple silicon, and opens real windows there: one that the app ends, one closed with its red button, one that quits as from the Dock, one whose task ends, and a tree of 200 nested widgets. After each one the program goes on, with its own exit status. An earlier version ran the player on a Mac with Intel, with its dialogs and with sound. Nobody has tried this version by hand, and drops, the dialogs, the mouse and the theme have no test on macOS.
+The CI builds and tests it on macOS 15 with Intel, with real windows: one that the user closes, one that quits as from the Dock, one whose task ends, one with a dialog open, and a tree of 200 nested widgets. The first four tests ask that the window leaves the screen and that the program goes on, with its own exit status. The same jobs exist for Apple silicon, and none has passed yet. An earlier version ran the player on a Mac with Intel, with its dialogs and with sound. Nobody has tried this version by hand, and drops, the answer of a dialog, the mouse and the theme have no test on macOS.
 
 ## Use it in an app
 

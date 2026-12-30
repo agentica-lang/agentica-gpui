@@ -79,7 +79,10 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         self.link.quit();
-        if let Some(thread) = self.thread.take() {
+        // GPUI takes some 0.1 s to start, and a thread of the VM may run this: only a window that opened is waited for.
+        if let Some(thread) = self.thread.take()
+            && self.link.opening.answered().is_ok()
+        {
             // A panic of the thread was caught there.
             let _ = thread.join();
         }
@@ -90,14 +93,19 @@ pub fn run_main() {
     #[cfg(target_os = "macos")]
     if let Some(start) = START.get()
         && let Some(link) = start.link.upgrade()
+        && !link.quitting()
     {
-        crate::mac::on_terminate(|| {
+        let asked = crate::mac::on_terminate(|| {
             if let Some(link) = START.get().and_then(|start| start.link.upgrade()) {
                 link.close();
                 link.quit();
             }
         });
+        if let Err(why) = asked {
+            return link.opening.give(Err(why.to_string()));
+        }
         drive(start.title.clone(), start.width, start.height, link);
+        crate::mac::forget_app();
     }
 }
 
