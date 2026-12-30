@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+# On Windows it is the one of Git.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # It only reads the types of GPUI, so it shares nothing with the build but the sources.
   clippy:
@@ -68,11 +73,16 @@ jobs:
           name: library-${{ inputs.system }}
           path: native/
           if-no-files-found: error
+      - if: runner.os == 'Windows'
+        continue-on-error: true
+        run: objdump -p native/gpui_window.dll | grep -E 'DLL Name|TaskDialog'
       # Some seconds here, and a second build of GPUI in a job of its own.
       - run: make rust-test
 
   window:
     needs: build
+    # The library is there before its unit tests run.
+    if: ${{ !cancelled() }}
     name: window (${{ matrix.target.runner }}, ${{ matrix.target.version }})
     strategy:
       fail-fast: false
@@ -95,10 +105,12 @@ jobs:
         with:
           name: library-${{ inputs.system }}
           path: native
-      - run: make player-test
       - run: make window-test
         env:
           PICTURES: ${{ runner.temp }}/pictures
+          RUST_BACKTRACE: 1
+      - run: make player-test
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

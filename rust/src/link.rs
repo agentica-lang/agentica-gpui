@@ -3,12 +3,11 @@
 use std::collections::{HashMap, VecDeque};
 use std::future::poll_fn;
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Poll, Waker};
 use std::time::{Duration, Instant};
 
+use crate::bell::{End, descriptor, pair};
 use crate::files::{Dialog, check};
 use crate::gpui_window_native::{Picture as Painted, Question, Said, Shape};
 use crate::tree::Node;
@@ -38,8 +37,8 @@ pub enum Order {
 /// `bell` holds one byte while `events` is not empty, so that a task can wait on it.
 pub struct Link {
     state: Mutex<State>,
-    bell: UnixStream,
-    ringer: UnixStream,
+    bell: End,
+    ringer: End,
     /// Says that the window is open, or why not.
     pub opening: Arc<Dialog>,
 }
@@ -62,14 +61,14 @@ struct State {
 
 impl Link {
     pub fn new() -> io::Result<Self> {
-        let (bell, ringer) = UnixStream::pair()?;
+        let (bell, ringer) = pair()?;
         bell.set_nonblocking(true)?;
         ringer.set_nonblocking(true)?;
         Ok(Link { state: Mutex::default(), bell, ringer, opening: Arc::new(Dialog::new()?) })
     }
 
     pub fn signal(&self) -> i64 {
-        self.bell.as_raw_fd().into()
+        descriptor(&self.bell)
     }
 
     /// Gives the version of the tree. A closed window takes it and shows nothing.
@@ -183,11 +182,12 @@ impl Link {
 
     pub fn said(&self) -> Result<Said, String> {
         let mut state = self.state();
-        if let Some(event) = state.events.pop_front() {
-            if state.events.is_empty() {
-                // The byte is there: `tell` put it when the first event came.
-                let _ = (&self.bell).read(&mut [0]);
-            }
+        let event = state.events.pop_front();
+        if state.events.is_empty() {
+            // On Windows the byte that `tell` put may come later than its event: the next call takes it.
+            let _ = (&self.bell).read(&mut [0; 8]);
+        }
+        if let Some(event) = event {
             return Ok(event);
         }
         match state.closed {

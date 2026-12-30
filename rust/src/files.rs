@@ -1,13 +1,12 @@
 //! The files that come from outside: those dropped on the window, and those chosen in a dialog of the system.
 
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gpui::{App, ExternalPaths, PathPromptOptions, Window};
 
+use crate::bell::{End, descriptor, pair};
 use crate::gpui_window_native::Question;
 
 type Answer = Result<Vec<String>, String>;
@@ -15,18 +14,18 @@ type Answer = Result<Vec<String>, String>;
 /// What a dialog says, or a window that opens, once. `bell` gets a byte with it, so that a task can wait on it.
 pub struct Dialog {
     answer: Mutex<Option<Answer>>,
-    bell: UnixStream,
-    ringer: UnixStream,
+    bell: End,
+    ringer: End,
 }
 
 impl Dialog {
     pub fn new() -> io::Result<Self> {
-        let (bell, ringer) = UnixStream::pair()?;
+        let (bell, ringer) = pair()?;
         Ok(Dialog { answer: Mutex::default(), bell, ringer })
     }
 
     pub fn signal(&self) -> i64 {
-        self.bell.as_raw_fd().into()
+        descriptor(&self.bell)
     }
 
     pub fn answered(&self) -> Answer {
@@ -80,9 +79,9 @@ pub fn ask(question: &Question, dialog: Arc<Dialog>, cx: &mut App) {
         dialog.give(match chosen {
             Ok(Ok(paths)) => paths.into_iter().map(text).collect(),
             Ok(Err(error)) => {
-                #[cfg(target_os = "macos")]
+                #[cfg(not(target_os = "linux"))]
                 let why = "the system shows no file dialog";
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(target_os = "linux")]
                 let why = "the system shows no file dialog, which needs xdg-desktop-portal";
                 Err(format!("{why}: {error:#}"))
             }

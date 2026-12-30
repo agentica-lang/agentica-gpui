@@ -2,6 +2,7 @@
 
 #[rustfmt::skip]
 mod gpui_window_native;
+mod bell;
 mod canvas;
 mod files;
 mod image;

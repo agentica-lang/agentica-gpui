@@ -1,7 +1,8 @@
-//! The one place that enters GPUI's loop. On Linux it runs on a thread of its own; on macOS it runs on the main
-//! thread, inside the `main def` that `Gpui.open` spawns for it (`run_loop` in `src/gpui.agc`), which macOS needs.
+//! The one place that enters GPUI's loop. On Linux and Windows it runs on a thread of its own; on macOS it runs
+//! on the main thread, inside the `main def` that `Gpui.open` spawns for it (`run_loop` in `src/gpui.agc`), which macOS
+//! needs.
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use std::ffi::OsString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use gpui::WindowingRequest;
 use gpui::{
     App, AppContext, AsyncApp, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, px, size,
 };
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use gpui::{GraphicalEnvironment, WindowingModes};
 
 use crate::files;
@@ -51,7 +52,7 @@ impl Window {
         if !(1..=LARGEST).contains(&width) || !(1..=LARGEST).contains(&height) {
             return Err(format!("a window cannot be {width} by {height}"));
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
         {
             let display = GraphicalEnvironment::detect();
             let is_set = |name: &Option<OsString>| name.as_ref().is_some_and(|name| !name.is_empty());
@@ -132,9 +133,9 @@ fn drive(title: String, width: i64, height: i64, link: Arc<Link>) {
 fn run(title: String, width: f32, height: f32, link: Arc<Link>) {
     // At its start GPUI takes XDG_ACTIVATION_TOKEN and WAYLAND_SOCKET out of the environment, when they are set, beside
     // the threads of the VM: open the window before the work that reads the environment.
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     let app = gpui_platform::application();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     let app = gpui_platform::linux(WindowingModes::WAYLAND | WindowingModes::X11);
     app.with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         // The opener may have gone while the system started the app.

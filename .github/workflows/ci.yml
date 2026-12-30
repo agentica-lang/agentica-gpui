@@ -42,6 +42,10 @@ jobs:
             runner: macos-26
             windows: >-
               [{"runner": "macos-26", "version": "0.51.0", "sha256": "f7e935241ed1296ab21b02df8b6e410f3159219ee85821756b49704deb563ecf"}]
+          - system: windows-x86_64
+            runner: windows-2025
+            windows: >-
+              [{"runner": "windows-2025", "version": "0.51.0", "sha256": "388464de2fbc554fb33ffffaab1e873b79c1155dcd8b5651651fb0abcd11d54a"}]
     uses: ./.github/workflows/system.yml
     with:
       system: ${{ matrix.system }}
