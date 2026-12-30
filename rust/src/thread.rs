@@ -6,6 +6,8 @@ use std::ffi::OsString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::thread::JoinHandle;
+#[cfg(target_os = "macos")]
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
 use gpui::WindowingRequest;
@@ -22,6 +24,9 @@ use crate::link::{Link, Order};
 const LARGEST: i64 = 16_384;
 #[cfg(not(target_os = "macos"))]
 const STACK: usize = 16 << 20;
+/// How long the loop goes on, at most, for its windows to leave the screen.
+#[cfg(target_os = "macos")]
+const LEAVE: Duration = Duration::from_secs(2);
 
 pub struct Window {
     pub link: Arc<Link>,
@@ -203,8 +208,17 @@ fn end(cx: &mut AsyncApp) {
         // The program may go on for long: no icon in the Dock that does not answer.
         cx.request_windowing(WindowingRequest::Headless).detach();
     });
-    // A window closes in a task that `shutdown` put in the main queue, and this one comes after it.
-    cx.spawn(async |_| crate::mac::stop()).detach();
+    // A window closes in a task that `shutdown` put in the main queue, and this one comes after it. macOS 26 takes the
+    // window off the screen in later turns of the loop.
+    cx.spawn(async |cx| {
+        crate::mac::close_dialogs();
+        let limit = Instant::now() + LEAVE;
+        while crate::mac::on_screen() && Instant::now() < limit {
+            cx.background_executor().timer(Duration::from_millis(10)).await;
+        }
+        crate::mac::stop();
+    })
+    .detach();
 }
 
 #[cfg(all(test, target_os = "macos"))]

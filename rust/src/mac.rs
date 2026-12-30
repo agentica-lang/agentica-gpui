@@ -6,6 +6,8 @@ use objc2::ffi::class_addMethod;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSSavePanel, NSWorkspace};
+use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowOwnerPID};
 use objc2_foundation::{NSNotificationCenter, NSPoint};
 
 static ON_TERMINATE: OnceLock<fn()> = OnceLock::new();
@@ -36,16 +38,37 @@ extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> u
     CANCEL
 }
 
-/// Makes `run` of the app return. The loop looks only after an event, so it gets one.
-pub fn stop() {
+/// A dialog is no window of GPUI, which leaves it open.
+pub fn close_dialogs() {
     let Some(main) = MainThreadMarker::new() else { return };
     let app = NSApplication::sharedApplication(main);
-    // A dialog is no window of GPUI, and with no loop nothing closes it.
     for panel in app.windows().iter().filter_map(|window| window.downcast::<NSSavePanel>().ok()) {
         // SAFETY: `cancel:` takes any sender, nil too.
         unsafe { panel.cancel(None) };
         panel.orderOut(None);
     }
+}
+
+/// Whether the system still shows a window of this process. AppKit may say that a window is closed before that.
+pub fn on_screen() -> bool {
+    let Some(windows) = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, kCGNullWindowID) else {
+        return false;
+    };
+    // SAFETY: the system says that the list has dictionaries, and that their keys are strings.
+    let windows = unsafe { CFRetained::cast_unchecked::<CFArray<CFDictionary<CFString, CFType>>>(windows) };
+    // SAFETY: a constant of the system, which never changes.
+    let owner = unsafe { kCGWindowOwnerPID };
+    let own = i64::from(std::process::id());
+    windows.iter().any(|window| {
+        let owner = window.get(owner).and_then(|owner| owner.downcast::<CFNumber>().ok());
+        owner.and_then(|owner| owner.as_i64()) == Some(own)
+    })
+}
+
+/// Makes `run` of the app return. The loop looks only after an event, so it gets one.
+pub fn stop() {
+    let Some(main) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(main);
     app.stop(None);
     let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
         NSEventType::ApplicationDefined,

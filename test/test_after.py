@@ -2,6 +2,7 @@
 
 On macOS the windows are real ones, on the screen."""
 
+import json
 import os
 import pathlib
 import subprocess
@@ -55,7 +56,8 @@ class MacTest(unittest.TestCase):
         """Waits while the program runs, so what goes away does not go with the process."""
         end = time.monotonic() + 30
         while not check():
-            self.assertLess(time.monotonic(), end, f"no {what}")
+            if time.monotonic() > end:
+                self.fail(f"no {what}, with the windows {json.dumps(self.windows(process), indent=1)}")
             time.sleep(0.3)
         self.assertIsNone(process.poll(), f"the program ended before: {what}")
 
@@ -79,10 +81,10 @@ class MacTest(unittest.TestCase):
         return ran.stdout.strip()
 
     def windows(self, process):
-        """How many windows of the program are on the screen."""
+        """The windows of the program that the system has on the screen."""
         listed = "ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))"
-        own = f"{listed}.filter(window => window.kCGWindowOwnerPID == {process.pid}).length"
-        return int(self.script("-l", "JavaScript", "-e", f"ObjC.import('CoreGraphics'); {own}"))
+        own = f"{listed}.filter(window => window.kCGWindowOwnerPID == {process.pid})"
+        return json.loads(self.script("-l", "JavaScript", "-e", f"ObjC.import('CoreGraphics'); JSON.stringify({own})"))
 
     def quit(self, process):
         """What the Dock does."""
@@ -103,7 +105,7 @@ class MacTest(unittest.TestCase):
             lines.append(process.stdout.readline())
         self.assertEqual("".join(lines), f"{said}the loop ended\nafter\n")
         self.wait_for(process, "empty screen",
-                      lambda: self.windows(process) == 0 and self.pixels(f"{name}-after", red) < LEAST)
+                      lambda: self.pixels(f"{name}-after", red) < LEAST and not self.windows(process))
         _, errors = process.communicate(timeout=30)
         self.assertEqual((process.returncode, errors), (3, ""))
 
@@ -122,7 +124,7 @@ class MacTest(unittest.TestCase):
 
     def test_an_open_dialog_goes_with_the_window(self):
         process = self.start(*AFTER, "dialog", "200")
-        self.wait_for(process, "dialog", lambda: self.windows(process) > 1)
+        self.wait_for(process, "dialog", lambda: len(self.windows(process)) > 1)
         self.pixels("dialog", red)
         self.goes_on(process, "dialog", "ok(200)\n")
 

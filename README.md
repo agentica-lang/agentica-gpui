@@ -142,7 +142,7 @@ The window runs on the main thread of the process, which Agentica gives it. So:
 - When the program goes on for long after its window, it does not answer the system: a logout then waits for it, or asks the user to force it to quit.
 - Nobody has tried to end the window while it fills the screen, in a space of its own.
 
-The CI builds and tests it on macOS 15 with Intel, with real windows: one that the user closes, one that quits as from the Dock, one whose task ends, one with a dialog open, and a tree of 200 nested widgets. The first four tests ask that the window leaves the screen and that the program goes on, with its own exit status. The same jobs exist for Apple silicon, and none has passed yet. An earlier version ran the player on a Mac with Intel, with its dialogs and with sound. Nobody has tried this version by hand, and drops, the answer of a dialog, the mouse and the theme have no test on macOS.
+The CI builds and tests it on macOS 15 on Intel, with real windows: one that the user closes, one that quits as from the Dock, one whose task ends, one with a dialog open, and a tree of 200 nested widgets. The first four tests ask that the window leaves the screen and that the program goes on, with its own exit status. The same jobs run on macOS 26 on Apple silicon, where they do not all pass yet. An earlier version ran the player on a Mac with Intel, with its dialogs and with sound. Nobody has tried this version by hand, and drops, the answer of a dialog, the mouse and the theme have no test on macOS.
 
 ## Use it in an app
 
