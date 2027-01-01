@@ -157,7 +157,7 @@ agentica deps/native-gen/cli.agc build src/gpui.agc
 
 The library needs no Visual C++ redistributable. It draws with Direct3D 11.
 
-- The window draws in the real pixels of a scaled screen, and follows it from one screen to another. The dialogs of the system do not: Windows may stretch them, as `agentica.exe` does not say that it knows about scaled screens.
+- The window draws in the real pixels of a scaled screen, and follows it from one screen to another. With Agentica 0.53.0 or later, `agentica.exe` and a program built with it declare per-monitor DPI awareness, so Windows does not stretch the dialogs of the system either (nobody has seen them on a scaled screen); with an older Agentica it may.
 - When the user logs off or shuts Windows down with a window open, GPUI ends the program with the status 0, and what comes after the window does not run.
 - A panic inside GPUI mostly ends the program, and does not come as an error.
 
